@@ -75,3 +75,13 @@ rules:
       pattern: "[—–]"
       skip_code: true
     message: "no em or en dash; use a comma, a period, a colon or parentheses"
+
+  # An eval prompt must read like an organic request: a model told it is
+  # being evaluated, judged or compared behaves differently from one doing
+  # real work. Graders score behavior (tool_used, regex), never self-report.
+  - id: eval-blinding
+    check: pattern_absent
+    files: ["plugins/10x/evals/*/case.yaml"]
+    with:
+      pattern: "(?i)\\b(eval|evals|evaluation|judge|judged|rubric|grader|benchmark|candidate|arena)\\b"
+    message: "eval case leaks its own meta; phrase the prompt and description as an organic request"
