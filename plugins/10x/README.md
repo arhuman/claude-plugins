@@ -145,7 +145,7 @@ agent declares; OpenCode leaves them to be read on demand:
 | `documentation-agent` | 2,047 | 560 | documentation-rules |
 | `fixer-agent` | 515 | 515 | none |
 | `simplify-agent` | 4,532 | 1,085 | thinking, documentation-rules, senior-voice |
-| `tester-agent` | 1,437 | 272 | thinking, testing |
+| `tester-agent` | 1,446 | 272 | thinking, testing |
 
 A skill invoked on demand costs its `SKILL.md` body, from 320 tokens
 (`lang-typescript`) to 3,144 (`conform`); `--report` lists every skill.

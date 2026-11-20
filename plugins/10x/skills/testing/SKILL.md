@@ -33,7 +33,7 @@ Load only for the relevant work; reference-project conventions are examples to a
 | API/JSON fixtures | [integration-testing](references/integration-testing.md) |
 | New Playwright/existing Cypress | [e2e-testing](references/e2e-testing.md) |
 | Real DBs, readiness, fulltest | [docker-db-testing](references/docker-db-testing.md) |
-| Load/stress/spike/soak | [performance-testing](references/performance-testing.md) |
+| Load/stress/spike/soak, vetting a measured speedup or regression | [performance-testing](references/performance-testing.md) |
 | Security test authoring | [security-testing](references/security-testing.md) |
 | Manual QA, metrics, release gates | [qa-methodology](references/qa-methodology.md) |
 | Test-first work | [tdd-iron-laws](references/tdd-iron-laws.md) |
