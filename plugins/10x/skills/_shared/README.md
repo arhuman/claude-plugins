@@ -18,6 +18,7 @@ Skills reference these files with a sibling-relative path, e.g. from
 | `references/artifacts.md` | Registry of every artifact 10x writes or reads in a target project: path, writer, reader, format, lifecycle | `steering`, `loop`, `conform`, `testing`, commands |
 | `references/concurrency.md` | Multi-session work on one repo: jj workspace isolation plus the plan-file claim protocol | `loop`, `commit`, `plan-format.md` |
 | `references/claim.sh` | Compare-and-swap phase claiming: mutex + claim token, the mechanism `plan-format.md` specifies | `loop` |
+| `references/floor-guard.sh` | Diff-scoped check that a change did not lower the bar: suppressions, skips, stubs, net-removed tests or assertions, loosened thresholds | `loop` (gate), the private `refactor` command |
 | `references/resolve-paths.sh` | Steering-document paths for a repo, owned/foreign resolved once | `loop`, `verify-plan.sh`, `steering` |
 | `references/versions.md` | Pinned Go toolchain, golangci-lint/govulncheck, and GitHub Actions versions | `lang-go`, `makefile`, `ci` |
 | `references/tool-names.md` | MCP tool ids per harness: Claude Code `mcp__<server>__<tool>` mapped to OpenCode `<server>_<tool>` | `gen-opencode.sh`, `pal-routing.md` |

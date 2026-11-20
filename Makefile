@@ -44,6 +44,7 @@ endif
 # not in this set: -s sh would lint it as the wrong dialect.
 SHELL_SCRIPTS = scripts/*.sh plugins/10x/hooks/*.sh \
 	plugins/10x/skills/_shared/references/claim.sh \
+	plugins/10x/skills/_shared/references/floor-guard.sh \
 	plugins/10x/skills/_shared/references/resolve-paths.sh \
 	plugins/10x/skills/push/scripts/audit-outgoing.sh
 
@@ -68,6 +69,7 @@ check: shellcheck policy
 	@sh scripts/test-install-opencode.sh
 	@sh scripts/test-claim.sh
 	@sh scripts/test-promotion-check.sh
+	@sh scripts/test-floor-guard.sh
 	@sh scripts/test-token-gate.sh
 
 ## eval: run the plugin eval cases tagged EVAL_TAG on EVAL_MODEL; local only, each run is billed
