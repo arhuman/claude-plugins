@@ -11,6 +11,7 @@ here, never restate it, so no two components drift to different spellings.
 | `.claude/plan/<slug>.md` or `PLAN.md` | steering, loop (bootstrap, status advance) | loop, steering, /handoff | `plan-format.md` | Durable; archived to `.claude/project/archives/` by `plan done` |
 | `.claude/project/archives/<plan>.md` | steering (`done`) | steering (phase-id allocation), `verify-plan.sh` | frozen `plan-format.md` shape | Permanent archive |
 | `<plan>.claimlock/` | _shared (`claim.sh`, called by loop) | `claim.sh` only | directory as mutex, `plan-format.md` | Transient (ms); broken after 60s as crash residue |
+| `.claude/plan/<slug>.decisions.tsv` | loop (`--chain` only) | humans, the cross-vendor reviewer | `../../loop/references/chaining.md` | Append-only while the plan lives, gitignored |
 | `.claude/project/prd.md` | steering (`init`) | `verify-plan.sh` (R-refs), humans | `steering/references/prd.md` | Durable steering doc |
 | `.claude/project/usecases.md` | steering (`init`; rows enter only via explicit approval in `add` or manual edit) | steering (`add`, `status`, `check`), `verify-plan.sh` (UC-refs), humans | `steering/references/usecases.md` | Durable steering doc |
 | `.claude/project/tech.md` | steering (`init`, `rule`) | humans, /tellme tier 1 | `steering/references/tech.md` | Durable steering doc |
