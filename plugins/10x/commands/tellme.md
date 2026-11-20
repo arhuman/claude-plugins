@@ -26,6 +26,18 @@ Technical Q&A command for architectural guidance, code analysis, and technology 
 
 **Optional**: Delegate to coder-agent for complex analysis
 
+### Rationale/History Questions
+"Why does X work this way?" / "Why did we pick Y?" / "When did Z change?"
+
+Answer from the record, not the code.
+
+**Tools:**
+1. `jj log -r 'files("<path>")'` and `jj show <rev>` (`git log --follow -- <path>` without jj) for the commit that introduced the target and each later change
+2. `gh pr list --state merged --search <sha>` then `gh pr view <n> --comments` for the review discussion
+3. `docs/adr/`, mnemos and the changelog when the commit trail is thin
+
+Quote what the authors wrote, label your own reading as an inference, and say what the record does not answer.
+
 ### Library/Framework Questions
 "How does library X work?" / "What's the syntax for Y?" / "Is feature Z available?"
 
@@ -132,6 +144,9 @@ Done when:
 
 `/tellme How to implement rate limiting in Go?`
 → Context7 for Go rate limiting libraries, provide examples and recommendations
+
+`/tellme Why does the session store retry writes?`
+→ jj log on the store file, gh pr view on the introducing PR, quote the stated reason
 
 `/tellme Where is the user validation logic?`
 → Grep for "validation" patterns, tree_sitter for structure, provide file locations
