@@ -58,6 +58,8 @@ check: shellcheck policy
 	@sh scripts/check-skill-references.sh
 	@sh scripts/check-reference-shape.sh
 	@$(MAKE) --no-print-directory tokens
+	@if python3 -c 'import yaml' 2>/dev/null; then python3 scripts/check-triggers.py; \
+	else echo 'SKIP triggers: run make tools to install pyyaml into $(VENV) (CI always does)'; fi
 	@sh scripts/check-rule-duplication.sh
 	@sh scripts/check-dangling-refs.sh
 	@sh scripts/check-artifact-registry.sh
@@ -70,6 +72,7 @@ check: shellcheck policy
 	@sh scripts/test-claim.sh
 	@sh scripts/test-promotion-check.sh
 	@sh scripts/test-floor-guard.sh
+	@sh scripts/test-trigger-check.sh
 	@sh scripts/test-token-gate.sh
 
 ## eval: run the plugin eval cases tagged EVAL_TAG on EVAL_MODEL; local only, each run is billed

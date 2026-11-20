@@ -11,7 +11,9 @@ Rules are numbered S1... so conform or a manual pass can cite findings.
 
 **S1. Trigger contract.** The frontmatter description is the always-loaded
 router. It states positive triggers and ends with one anti-trigger naming the
-neighboring skill or command.
+neighboring skill or command. `scripts/check-triggers.py`, run by `make check`,
+replays the eval prompts against every description and fails on a collision
+with an unrelated component.
 
 **S2. Behavioral density.** Each sentence must change a decision, action,
 output, or check. Delete tutorials, personas, rationale, and example catalogs
