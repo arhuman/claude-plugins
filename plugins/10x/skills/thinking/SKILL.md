@@ -35,6 +35,8 @@ Edit files with the Edit tool. Shell in-place edits (`perl -pi`, `sed -i`) are o
 
 Define verifiable goals and loop until verified: validation requires invalid-input tests; bugfixes require a reproducer made green; refactors require tests passing before and after.
 
+After two fixes sharing one premise fail the same check, stop fixing: write that premise in one sentence and run an observation that would come out differently were it false. Write no further fix until it holds.
+
 For multi-step work, state a brief plan:
 ```
 1. [Step] -> verify: [check]
