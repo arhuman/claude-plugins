@@ -67,7 +67,7 @@ For an exported symbol rename, signature change or move, load `../_shared/refere
 
 Implement only the phase. For bugfixes, first write the test named by `Accept:` reproducing `Repro:` and quote an actual failing assertion before fixing. `no tests to run` or `undefined: TestX` proves no bug. This reproduction is the only test the loop writes itself; broader strategy, coverage and non-bugfix suites go to `tester-agent` using `testing`.
 
-Large work follows user routing (`coder-agent`: non-trivial Go/TypeScript; `fixer-agent`: fully specified mechanical edits). Delegate claims are not evidence; run the gate yourself.
+Large work follows user routing (`coder-agent`: non-trivial Go/TypeScript; `fixer-agent`: fully specified mechanical edits). Write each brief per `../_shared/references/delegation.md`. Delegate claims are not evidence; run the gate yourself.
 
 `jj diff --stat` must contain only scoped files, with exactly these exceptions:
 

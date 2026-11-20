@@ -4,7 +4,7 @@ Explicit `--chain N` permits at most N phases. `--chain all` runs every eligible
 
 A phase recorded during the run joins the chain when all of these hold: it was recorded in the same plan, its dependencies are `verified`, its Scope stays inside paths the plan's phases already touch, and its body states no test-contract change (an assertion or expected value to change, or a test to delete). Otherwise it stays `todo` and the final report lists it for the user. Under `--chain N`, recorded phases count toward N.
 
-Each phase runs in a fresh general-purpose subagent, so the chain replaces the manual context clear between turns. The parent never implements a phase itself. Give each subagent the resolved plan path and phase id, and tell it to load `loop` and run exactly one turn (steps 0-6) for that phase, then report the change-id, final status and quoted gate output.
+Each phase runs in a fresh general-purpose subagent, so the chain replaces the manual context clear between turns. The parent never implements a phase itself. Give each subagent the resolved plan path and phase id, and tell it to load `loop` and run exactly one turn (steps 0-6) for that phase, then report the change-id, final status and quoted gate output. The brief follows `../../_shared/references/delegation.md`, with the phase's `Accept:` command as its done predicate.
 
 Subagent reports are not evidence. Before chaining the next phase, the parent checks on disk: the plan entry is `verified` with the reported change-id, `jj log -r <change-id>` shows that commit, `@` is empty and undescribed, and the phase's acceptance command, rerun by the parent, exits 0 (quote it). Any mismatch stops the chain.
 

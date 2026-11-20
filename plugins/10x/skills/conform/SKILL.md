@@ -99,6 +99,8 @@ Remediation dispatch for `make-conform` [Fix]:
 | (none) / mechanical | `fixer-agent` | dropping in a template file (ci.yml, dependabot.yml, SECURITY.md) |
 | docs updates after a fix | `documentation-agent` | README / CHANGELOG / ADR |
 
+Each dispatch brief follows `../_shared/references/delegation.md`, with the dimension's runner check as its done predicate.
+
 Drop templates in with `cp`, verbatim: never reshape them with `sed`/`awk` (macOS ships BSD sed; a failed filter leaves an empty file). Validate the copy before running it, e.g. `golangci-lint config verify` for `.golangci.yml`.
 
 Done when, per command:

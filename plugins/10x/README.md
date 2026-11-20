@@ -140,7 +140,7 @@ agent declares; OpenCode leaves them to be read on demand:
 | Agent | Claude Code | OpenCode | Preloaded on Claude Code |
 |---|---|---|---|
 | `coder-agent` | 3,489 | 731 | thinking, lang-go, lang-typescript, makefile |
-| `conform-agent` | 5,618 | 501 | conform, thinking, lang-go |
+| `conform-agent` | 5,643 | 501 | conform, thinking, lang-go |
 | `docker-agent` | 1,225 | 101 | docker |
 | `documentation-agent` | 2,047 | 560 | documentation-rules |
 | `fixer-agent` | 515 | 515 | none |
