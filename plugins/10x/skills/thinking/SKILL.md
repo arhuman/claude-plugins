@@ -16,7 +16,7 @@ Bias toward caution; use judgment for trivial tasks.
 
 ## 2. Simplicity First
 
-- Before adding code, check reuse/improvement with tree-sitter `find_similar_code`.
+- Before adding code, check reuse with tree-sitter `find_similar_code`; for impacted files and callers follow `../_shared/references/lsp-navigation.md` (code graph first when present).
 - Stop at the first sufficient solution source: need to exist at all, existing code, standard library, native platform, installed dependency, new code, new dependency last. Name the cost of skipping; skip if nothing breaks. Consult lang-* for language-specific choices.
 - No unrequested features/configurability, single-use abstractions or impossible-scenario error handling. Rewrite 200 lines if 50 suffice.
 - Before a new type/interface/config knob/layer, give one sentence proving the simpler form insufficient. If difficult, keep it simple. An abstraction must reduce reader context and remove more concepts than it adds.

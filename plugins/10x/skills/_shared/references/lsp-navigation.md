@@ -23,6 +23,10 @@ disambiguation loop, because it cannot resolve types:
 - **Call direction**: "who calls X" / "what does X call" is
   `incomingCalls` / `outgoingCalls`, not a text search.
 
+## Code graph first, when present
+
+If Gortex (a code-graph MCP) tools are in the session tool list, ask it for impacted files and callers before LSP or grep: `change` impact for what an edit touches, `relations` or `trace` for callers and flows. Presence means callable tools, not loaded instructions; its own instructions govern tool choice in a tracked repo. Absent or failing: use the rest of this file. Never in a gate or script.
+
 ## Position protocol
 
 The LSP tool takes a file, line, and column, never a bare name. The sequence
