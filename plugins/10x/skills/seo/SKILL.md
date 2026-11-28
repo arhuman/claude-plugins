@@ -11,11 +11,14 @@ Audit, fix at the source, re-audit. A finding is fixed only when the auditor no 
 1. **Detect the stack.** Hugo: `hugo.toml`/`config.toml`/`config/_default/` plus `layouts/` or `themes/`. SSR/HTMX: Go `html/template` files, `hx-*` attributes, HTTP handlers. Static: plain `.html` files.
 2. **Produce the output to audit.** Hugo: `hugo --gc --minify -d <scratch>/site` (never audit or edit the committed `public/`). SSR: run the server and audit its URL. Static: the directory itself.
 3. **Build the auditor once** (Go 1.26+; `scripts/seo-audit` is its own module, so `go run` from elsewhere fails): `go build -C <this skill dir>/scripts/seo-audit -o <scratch>/seo-audit .`. Then, from the project:
-   `<scratch>/seo-audit [-base-url URL] [-exclude 'slides/*'] [-max-pages N] [-json] [-min-level WARN] <dir|file|url>`.
+   `<scratch>/seo-audit [-base-url URL] [-exclude 'slides/*'] [-max-pages N] [-json] [-min-level WARN] [-baseline prev.json] [-min-score N] <dir|file|url>`.
    Pass `-base-url` with a directory so canonical, sitemap and hreflang resolve. Exclude vendored HTML (reveal.js decks, demos). Exit 1 means at least one FAIL.
-4. **Run the rendered mobile checks** the static auditor cannot make (SEOptimer's Usability grade): Playwright `browser_resize` 375x812, then `browser_evaluate` with the function in `scripts/mobile-usability.js`. Pass: small text under 40%, no crowded tap target, no horizontal overflow.
-5. **Fix each finding at its source** (tables below). Generated HTML is never the fix location.
-6. **Rebuild and re-run** steps 3-4. Report what was fixed, what is a justified WARN, and what code cannot fix.
+   A URL target follows redirects first (the output starts with the requested URL, the final URL, the redirects and the canonical host), then audits up to 50 pages: the home page, then the sitemap URLs of the final host in sorted order (linked pages when there is no sitemap). `-max-pages 1` audits the home page only.
+4. **Read the score.** After the findings the auditor prints Overall (0 to 100, grade A 90+, B 80+, C 70+, D 60+, F below; capped at 59 by no HTTPS, a failed http redirect, robots.txt disallowing / or a noindex home page) with one line per category, then the top improvements ranked by exact points gained per effort (1 config, 2 template or build, 3 content or architecture). With `-json` they are the `score` and `improvements` keys. Work the list top down.
+   `Pages audited: A/D` is the coverage (`score.coverage`). Confidence is low under 30%: the grade is then capped at B and marked "page-level result", while Overall stays uncapped; medium under 70%, high above. To track progress, save a `-json` run and pass it to the next run with `-baseline prev.json`: it prints the Overall and per-category deltas plus the new and resolved findings, and refuses (exit 2) a baseline from another score model version. `-min-score N` also exits 1 when Overall is below N; otherwise the exit code depends only on FAIL.
+5. **Run the rendered mobile checks** the static auditor cannot make (SEOptimer's Usability grade): Playwright `browser_resize` 375x812, then `browser_evaluate` with the function in `scripts/mobile-usability.js`. Pass: small text under 40%, no crowded tap target, no horizontal overflow.
+6. **Fix each finding at its source** (tables below). Generated HTML is never the fix location.
+7. **Rebuild and re-run** steps 3-5. Report what was fixed, what is a justified WARN, and what code cannot fix.
 
 ## Fix locations
 

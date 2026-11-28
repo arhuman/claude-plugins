@@ -122,6 +122,65 @@ func (s *site) fetch(url string, headOnly bool) (int, map[string]string, string)
 	return resp.StatusCode, headers, strings.ToValidUTF8(string(body), "\uFFFD")
 }
 
+// hop is one redirect: the URL requested, the URL its Location resolves to,
+// and the status.
+type hop struct {
+	From   string `json:"from"`
+	To     string `json:"to"`
+	Status int    `json:"status"`
+}
+
+// redirects follows url hop by hop with HEAD requests, at most 10, and
+// returns the redirects and the URL that answered without one (the last URL
+// on a network error).
+func (s *site) redirects(url string) ([]hop, string) {
+	client := &http.Client{
+		Timeout:       s.client.Timeout,
+		Transport:     s.client.Transport,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	var hops []hop
+	for len(hops) < 10 {
+		req, err := http.NewRequest(http.MethodHead, url, nil)
+		if err != nil {
+			break
+		}
+		req.Header.Set("User-Agent", userAgent)
+		resp, err := client.Do(req)
+		if err != nil {
+			break
+		}
+		resp.Body.Close()
+		loc := resp.Header.Get("Location")
+		if resp.StatusCode < 300 || resp.StatusCode >= 400 || loc == "" {
+			break
+		}
+		next := urlDefrag(urlJoin(url, loc))
+		hops = append(hops, hop{url, next, resp.StatusCode})
+		url = next
+	}
+	return hops, url
+}
+
+// contentEncoding GETs url with the given Accept-Encoding and returns the
+// final URL after redirects and the response Content-Encoding, without
+// reading the body; both are empty on a network error.
+func (s *site) contentEncoding(url, accept string) (string, string) {
+	req, err := http.NewRequest(http.MethodGet, url, nil)
+	if err != nil {
+		return "", ""
+	}
+	req.Header.Set("User-Agent", userAgent)
+	req.Header.Set("Accept-Encoding", accept)
+	resp, err := s.client.Do(req)
+	if err != nil {
+		return "", ""
+	}
+	defer resp.Body.Close()
+	return resp.Request.URL.String(), resp.Header.Get("Content-Encoding")
+}
+
+// readBody decodes gzip and deflate only, so fetch must never accept br or zstd.
 func readBody(resp *http.Response) ([]byte, error) {
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {

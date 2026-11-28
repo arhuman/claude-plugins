@@ -3,13 +3,18 @@ package main
 import (
 	"bytes"
 	"compress/gzip"
+	"context"
 	"encoding/json"
 	"flag"
+	"fmt"
 	"io"
 	"log"
+	"math"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -267,7 +272,7 @@ func TestRemoteCrawl(t *testing.T) {
 		name string
 		want finding
 	}{
-		{"uncompressed html", finding{performance, "compression", "FAIL", "HTML served uncompressed", "enable gzip/brotli on the server or CDN", srv.URL + "/a"}},
+		{"uncompressed html", finding{performance, "compression", "FAIL", "HTML served uncompressed: " + srv.URL + "/a answered content-encoding none to 3 GETs (Accept-Encoding gzip, gzip, then br, gzip)", "enable gzip/brotli on the server or CDN", srv.URL + "/a"}},
 		{"short cache", finding{performance, "cache", "WARN", "/style.css: cache-control 'max-age=60'", "static assets: max-age=31536000, immutable when fingerprinted", "site"}},
 		{"soft 404", finding{technology, "soft-404", "FAIL", "unknown URL returns 200", "return 404 status for missing pages", "site"}},
 		{"no robots", finding{onPage, "robots-txt", "FAIL", "no robots.txt", "serve robots.txt with a Sitemap: line", "site"}},
@@ -306,6 +311,344 @@ func TestRemoteTransport(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			if !hasFinding(a.findings, tt.want) {
 				t.Errorf("missing %+v", tt.want)
+			}
+		})
+	}
+}
+func TestCompressionRetriesBeforeFail(t *testing.T) {
+	tests := []struct {
+		name     string
+		encoding func(get int, accept string) string
+		wantFail bool
+	}{
+		{"uncompressed once then gzip", func(get int, _ string) string {
+			if get > 1 {
+				return "gzip"
+			}
+			return ""
+		}, false},
+		{"brotli only", func(_ int, accept string) string {
+			if strings.Contains(accept, "br") {
+				return "br"
+			}
+			return ""
+		}, false},
+		{"never compressed", func(int, string) string { return "" }, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			gets := 0
+			mux := http.NewServeMux()
+			mux.HandleFunc("/{$}", func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodGet {
+					return
+				}
+				gets++
+				body := []byte(`<!doctype html><html lang="en"><head><title>Compression fixture</title></head><body><h1>Hi</h1></body></html>`)
+				w.Header().Set("Content-Type", "text/html")
+				switch tt.encoding(gets, r.Header.Get("Accept-Encoding")) {
+				case "gzip":
+					w.Header().Set("Content-Encoding", "gzip")
+					gz := gzip.NewWriter(w)
+					_, _ = gz.Write(body)
+					_ = gz.Close()
+				case "br":
+					w.Header().Set("Content-Encoding", "br")
+					_, _ = w.Write([]byte("not decoded"))
+				default:
+					_, _ = w.Write(body)
+				}
+			})
+			srv := httptest.NewServer(mux)
+			t.Cleanup(srv.Close)
+			a := &audit{site: newSite(srv.URL+"/", "", srv.Client()), opts: options{target: srv.URL + "/", maxPages: 1, minLevel: "INFO"}}
+			if err := a.run(); err != nil {
+				t.Fatal(err)
+			}
+			var fails []finding
+			for _, f := range a.findings {
+				if f.Check == "compression" {
+					fails = append(fails, f)
+				}
+			}
+			if !tt.wantFail {
+				if len(fails) != 0 {
+					t.Errorf("compressing server reported: %+v", fails)
+				}
+				return
+			}
+			want := "HTML served uncompressed: " + srv.URL + "/ answered content-encoding none to 3 GETs (Accept-Encoding gzip, gzip, then br, gzip)"
+			if len(fails) != 1 || fails[0].Level != "FAIL" || fails[0].Message != want {
+				t.Errorf("got %+v, want one FAIL %q", fails, want)
+			}
+			if gets != 3 {
+				t.Errorf("%d GETs, want 3", gets)
+			}
+		})
+	}
+}
+
+// httpsRedirect answers every plain http request with a 301 to https, so a
+// TLS fixture passes the https-redirect check.
+type httpsRedirect struct{ next http.RoundTripper }
+
+func (h httpsRedirect) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.URL.Scheme != "http" {
+		return h.next.RoundTrip(r)
+	}
+	to := *r.URL
+	to.Scheme = "https"
+	return &http.Response{StatusCode: http.StatusMovedPermanently, Header: http.Header{"Location": {to.String()}},
+		Body: http.NoBody, Request: r}, nil
+}
+
+// goodPage renders a page that passes every page-level check.
+func goodPage(url string, n int) string {
+	title := fmt.Sprintf("Fixture page %02d about a distinct and useful topic", n)
+	desc := fmt.Sprintf("Fixture page %02d explains one topic in enough detail to be worth a visit from search.", n)
+	return `<!doctype html><html lang="en"><head><meta charset="utf-8">` +
+		`<meta name="viewport" content="width=device-width,initial-scale=1">` +
+		"<title>" + title + `</title><meta name="description" content="` + desc + `">` +
+		`<link rel="canonical" href="` + url + `"><link rel="icon" href="/favicon.svg">` +
+		`<meta property="og:title" content="` + title + `"><meta property="og:description" content="` + desc + `">` +
+		`<meta property="og:image" content="https://cdn.example/og.png"><meta property="og:url" content="` + url + `">` +
+		`<meta property="og:type" content="website"><meta name="twitter:card" content="summary_large_image">` +
+		`<script type="application/ld+json">{"@context":"https://schema.org","@type":"WebSite","name":"Fixture"}</script>` +
+		"</head><body><h1>" + title + "</h1><h2>Details</h2><p>" + strings.Repeat("content ", 520) + `</p><a href="/">Home</a> <a href="/p01/">First page</a></body></html>`
+}
+
+// sitemapServer serves a TLS site of 18 good pages listed through a sitemap
+// index; its client follows plain http to https with a 301.
+func sitemapServer(t *testing.T) (*httptest.Server, *http.Client) {
+	t.Helper()
+	srv := httptest.NewUnstartedServer(nil)
+	srv.Config.ErrorLog = log.New(io.Discard, "", 0)
+	srv.StartTLS()
+	t.Cleanup(srv.Close)
+	paths := []string{"/"}
+	for i := 1; i <= 17; i++ {
+		paths = append(paths, fmt.Sprintf("/p%02d/", i))
+	}
+	urlset := func(ps ...string) string {
+		var b strings.Builder
+		b.WriteString(`<?xml version="1.0"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">`)
+		for _, p := range ps {
+			b.WriteString("<url><loc>" + p + "</loc></url>")
+		}
+		return b.String() + "</urlset>"
+	}
+	var abs []string
+	for i := len(paths) - 1; i >= 0; i-- {
+		abs = append(abs, srv.URL+paths[i])
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/robots.txt", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = fmt.Fprintf(w, "User-agent: *\nAllow: /\nSitemap: %s/sitemap_index.xml\n", srv.URL)
+	})
+	mux.HandleFunc("/sitemap_index.xml", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = fmt.Fprintf(w, `<?xml version="1.0"?><sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">`+
+			`<sitemap><loc>%[1]s/a.xml</loc></sitemap><sitemap><loc>%[1]s/b.xml</loc></sitemap></sitemapindex>`, srv.URL)
+	})
+	mux.HandleFunc("/a.xml", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, urlset(append(abs[:9:9], "https://other.example/off-host/")...))
+	})
+	mux.HandleFunc("/b.xml", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, urlset(append(abs[9:], abs[3]+"#dup")...))
+	})
+	mux.HandleFunc("/llms.txt", func(w http.ResponseWriter, r *http.Request) { _, _ = io.WriteString(w, "# Fixture") })
+	for i, p := range paths {
+		mux.HandleFunc(p+"{$}", func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.Header().Set("Strict-Transport-Security", "max-age=31536000")
+			w.Header().Set("Content-Encoding", "gzip")
+			gz := gzip.NewWriter(w)
+			_, _ = gz.Write([]byte(goodPage(srv.URL+p, i)))
+			_ = gz.Close()
+		})
+	}
+	srv.Config.Handler = mux
+	client := srv.Client()
+	client.Transport = httpsRedirect{client.Transport}
+	return srv, client
+}
+
+func TestSitemapSampleCoverage(t *testing.T) {
+	srv, client := sitemapServer(t)
+	type output struct {
+		Pages int   `json:"pages"`
+		Score score `json:"score"`
+	}
+	tests := []struct {
+		name       string
+		args       []string
+		audited    int
+		confidence string
+		grade      string
+		gradeCap   string
+		notice     string
+	}{
+		{"default audits the whole sitemap", nil, 18, "high", "A", "", "Auditing 18 of 18 sitemap URLs (use -max-pages 1 for the home page only)"},
+		{"small sample caps the grade", []string{"-max-pages", "5"}, 5, "low", "B", "B", "Auditing 5 of 18 sitemap URLs"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var out, errOut bytes.Buffer
+			code := run(append(append([]string{"-json"}, tt.args...), srv.URL+"/"), &out, &errOut, client)
+			var got output
+			if err := json.Unmarshal(out.Bytes(), &got); err != nil {
+				t.Fatalf("exit %d, stderr %s: %v", code, errOut.String(), err)
+			}
+			sc := got.Score
+			if got.Pages != tt.audited || sc.Coverage.Audited != tt.audited || sc.Coverage.Discovered != 18 ||
+				math.Abs(sc.Coverage.Ratio-float64(tt.audited)/18) > 0.01 {
+				t.Errorf("pages %d, coverage %+v, want %d/18", got.Pages, sc.Coverage, tt.audited)
+			}
+			if sc.ModelVersion != "2" || sc.Confidence != tt.confidence || sc.Grade != tt.grade || sc.GradeCap != tt.gradeCap || sc.Overall < 90 {
+				t.Errorf("score %+v, want confidence %s, grade %s, cap %q, uncapped overall >= 90", sc, tt.confidence, tt.grade, tt.gradeCap)
+			}
+			if !strings.Contains(errOut.String(), tt.notice) {
+				t.Errorf("stderr %q does not contain %q", errOut.String(), tt.notice)
+			}
+		})
+	}
+	var out bytes.Buffer
+	run([]string{"-max-pages", "5", srv.URL + "/"}, &out, &bytes.Buffer{}, client)
+	for _, want := range []string{"Pages audited: 5/18, confidence low", "page-level result"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("text output lacks %q:\n%s", want, out.String())
+		}
+	}
+	a := &audit{site: newSite(srv.URL, "", client), opts: options{target: srv.URL, maxPages: 3, minLevel: "INFO"}}
+	if err := a.run(); err != nil {
+		t.Fatal(err)
+	}
+	var urls []string
+	for _, p := range a.pages {
+		urls = append(urls, p.url)
+	}
+	if want := []string{srv.URL + "/", srv.URL + "/p01/", srv.URL + "/p02/"}; !reflect.DeepEqual(urls, want) {
+		t.Errorf("sample %q, want home first then sorted %q", urls, want)
+	}
+}
+
+// hostServer routes every host name to one local server, so a test can use
+// apex and www names; handler sees the requested name in r.Host.
+func hostServer(t *testing.T, handler http.HandlerFunc) *http.Client {
+	t.Helper()
+	srv := httptest.NewUnstartedServer(handler)
+	srv.Config.ErrorLog = log.New(io.Discard, "", 0)
+	srv.Start()
+	t.Cleanup(srv.Close)
+	dial := func(ctx context.Context, network, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, network, srv.Listener.Addr().String())
+	}
+	return &http.Client{Transport: &http.Transport{DialContext: dial}}
+}
+
+func redirectFixturePage(canonical string) string {
+	return `<!doctype html><html lang="en"><head><title>Redirect fixture page</title>` +
+		`<link rel="canonical" href="` + canonical + `"></head><body><h1>Hi</h1></body></html>`
+}
+
+// redirectAudit audits target on a server that redirects each path in chain
+// to the next with status, and serves a page with canonical everywhere else.
+func redirectAudit(t *testing.T, target string, status int, chain map[string]string, canonical string) *audit {
+	t.Helper()
+	client := hostServer(t, func(w http.ResponseWriter, r *http.Request) {
+		if to, ok := chain[r.Host+r.URL.Path]; ok {
+			http.Redirect(w, r, to, status)
+			return
+		}
+		if r.URL.Path != "/" && r.URL.Path != "/c" && r.URL.Path != "/e" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = io.WriteString(w, redirectFixturePage(canonical))
+	})
+	a := &audit{site: newSite(target, "", client), opts: options{target: target, maxPages: 1, minLevel: "INFO"}}
+	if err := a.run(); err != nil {
+		t.Fatal(err)
+	}
+	return a
+}
+
+func TestRedirectChainAndHost(t *testing.T) {
+	const apex, www = "http://example.test", "http://www.example.test"
+	tests := []struct {
+		name      string
+		target    string
+		status    int
+		chain     map[string]string
+		canonical string
+		final     string
+		hops      int
+		want      []finding
+	}{
+		{"two hops warn", apex + "/a", 301, map[string]string{"example.test/a": "/b", "example.test/b": "/c"}, apex + "/c", apex + "/c", 2,
+			[]finding{{onPage, "redirect-chain", "WARN", "2 redirects before the page: http://example.test/a 301, http://example.test/b 301", "link and redirect straight to the final URL", apex + "/c"}}},
+		{"four hops fail", apex + "/a", 301, map[string]string{"example.test/a": "/b", "example.test/b": "/c2", "example.test/c2": "/d", "example.test/d": "/e"}, apex + "/e", apex + "/e", 4,
+			[]finding{{onPage, "redirect-chain", "FAIL", "4 redirects before the page: http://example.test/a 301, http://example.test/b 301, http://example.test/c2 301, http://example.test/d 301", "link and redirect straight to the final URL", apex + "/e"}}},
+		{"permanent host redirect", apex + "/", 308, map[string]string{"example.test/": www + "/"}, www + "/", www + "/", 1, nil},
+		{"temporary host redirect", apex + "/", 302, map[string]string{"example.test/": www + "/"}, www + "/", www + "/", 1,
+			[]finding{{onPage, "host-canonical", "WARN", "example.test reaches www.example.test through a 302, not a permanent 301/308", "redirect every host variant with a 301 or 308 to the canonical host", www + "/"}}},
+		{"canonical on another host", www + "/", 0, nil, apex + "/", www + "/", 0,
+			[]finding{{onPage, "host-canonical", "WARN", "final host www.example.test differs from canonical host example.test", "redirect every host variant with a 301 or 308 to the canonical host", www + "/"}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			a := redirectAudit(t, tt.target, tt.status, tt.chain, tt.canonical)
+			id := a.identity
+			if id == nil || id.Requested != tt.target || id.Final != tt.final || len(id.Hops) != tt.hops {
+				t.Fatalf("identity %+v, want %s -> %s in %d hops", id, tt.target, tt.final, tt.hops)
+			}
+			if a.pages[0].url != tt.final {
+				t.Errorf("audited %s, want the final URL %s", a.pages[0].url, tt.final)
+			}
+			var got []finding
+			for _, f := range a.findings {
+				if f.Check == "redirect-chain" || f.Check == "host-canonical" {
+					got = append(got, f)
+					if _, ok := scoredChecks[f.Check]; !ok {
+						t.Errorf("%s has no scoredChecks entry", f.Check)
+					}
+				}
+			}
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("got %+v\nwant %+v", got, tt.want)
+			}
+		})
+	}
+	var out bytes.Buffer
+	client := hostServer(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Host == "example.test" {
+			http.Redirect(w, r, www+"/", http.StatusPermanentRedirect)
+			return
+		}
+		_, _ = io.WriteString(w, redirectFixturePage(www+"/"))
+	})
+	run([]string{"-max-pages", "1", apex + "/"}, &out, &bytes.Buffer{}, client)
+	if want := "Requested http://example.test/, final http://www.example.test/ after 1 redirect (308); canonical host www.example.test\n"; !strings.HasPrefix(out.String(), want) {
+		t.Errorf("output starts %q, want %q", head(strings.SplitAfter(out.String(), "\n"), 1), want)
+	}
+}
+
+func TestRedirectCountIgnoresSchemeUpgrade(t *testing.T) {
+	tests := []struct {
+		name string
+		hops []hop
+		want int
+	}{
+		{"none", nil, 0},
+		{"scheme upgrade only", []hop{{"http://a.example/", "https://a.example/", 301}}, 0},
+		{"upgrade then www", []hop{{"http://a.example/", "https://a.example/", 308}, {"https://a.example/", "https://www.a.example/", 308}}, 1},
+		{"host change first", []hop{{"http://a.example/", "https://www.a.example/", 301}}, 1},
+		{"upgrade later is counted", []hop{{"https://a.example/x", "http://a.example/y", 301}, {"http://a.example/y", "https://a.example/y", 301}}, 2},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := redirectCount(tt.hops); got != tt.want {
+				t.Errorf("got %d, want %d", got, tt.want)
 			}
 		})
 	}

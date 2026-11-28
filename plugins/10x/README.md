@@ -139,13 +139,13 @@ agent declares; OpenCode leaves them to be read on demand:
 
 | Agent | Claude Code | OpenCode | Preloaded on Claude Code |
 |---|---|---|---|
-| `coder-agent` | 3,349 | 731 | thinking, lang-go, lang-typescript, makefile |
-| `conform-agent` | 5,474 | 501 | conform, thinking, lang-go |
+| `coder-agent` | 3,410 | 731 | thinking, lang-go, lang-typescript, makefile |
+| `conform-agent` | 5,562 | 501 | conform, thinking, lang-go |
 | `docker-agent` | 1,225 | 101 | docker |
 | `documentation-agent` | 2,164 | 560 | documentation-rules |
 | `fixer-agent` | 515 | 515 | none |
-| `simplify-agent` | 4,587 | 1,085 | thinking, documentation-rules, senior-voice |
-| `tester-agent` | 1,375 | 272 | thinking, testing |
+| `simplify-agent` | 4,608 | 1,085 | thinking, documentation-rules, senior-voice |
+| `tester-agent` | 1,396 | 272 | thinking, testing |
 
 A skill invoked on demand costs its `SKILL.md` body, from 320 tokens
 (`lang-typescript`) to 3,144 (`conform`); `--report` lists every skill.

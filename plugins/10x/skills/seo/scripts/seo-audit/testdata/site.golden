@@ -105,3 +105,25 @@ INFO llms-txt               no /llms.txt
 ## Technology
 INFO analytics              no analytics detected
      fix: add privacy-friendly analytics if traffic matters  [site]
+
+## Score (model 2)
+Overall 89.7/100, grade B
+Pages audited: 6/6, confidence high
+  Crawl and Index                   92.5  weight 25
+  On-Page                           81.8  weight 15
+  Links and Architecture            91.0  weight 15
+  Performance                       95.6  weight 15
+  Rendering (no-JS)                 88.3  weight 10
+  Structured data, social and GEO   85.6  weight 10
+
+## Top improvements (gain per effort)
++0.8   FAIL broken-links           effort 1, 1 affected
+       fix: fix the link or the target slug
++1.4   WARN hreflang-consistency   effort 2, 1 affected
+       fix: emit the same language codes in <head> and sitemap
++0.5   FAIL viewport               effort 1, 3 affected
+       fix: <meta name=viewport content="width=device-width,initial-scale=1">
++0.9   FAIL htmx-href              effort 2, 1 affected
+       fix: keep a real href to the full-page URL; hx-get or hx-boost enhances it
++0.4   WARN font-size              effort 1, 1 affected
+       fix: base font >= 16px on mobile (override in project CSS)

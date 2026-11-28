@@ -99,6 +99,15 @@
 #        in the installed binary, not in any file they read. P1 rather than P0,
 #        because it weakens a gate rather than shipping a defect, and the CI side
 #        still catches what the local side missed.
+# v1.18: lint.semgrep_pack and ci.workflow_audit. The rating review flagged
+#        findings (missing Rollback, unchecked Scanner.Err, query in loop,
+#        tag-pinned actions) whose detectors existed only in the review plugin;
+#        generation never shipped or ran them. The pack now ships in
+#        _shared/references/semgrep/ and `make audit` runs it plus zizmor.
+# v1.17: ci.action_pinned. A tag-pinned action in a job with `contents: write`
+#        or `id-token: write` lets a moved tag run attacker code with the release
+#        token; the 10x templates themselves shipped tag refs. Probe: every
+#        third-party `uses:` ref is a 40-hex SHA.
 # v1.16: ci.gate_effective and ci.package_coverage, and governance.dependabot
 #        checks the directories it names. A gate that exists is not a gate that
 #        can fail: measured on public repos on 2026-10-14, a CI lint ran
@@ -114,7 +123,7 @@
 #        and Go build tags, which no one-line probe gets right in both
 #        directions. The dependabot probe also caught a pip entry pointing at a
 #        directory absent from the tree.
-standard_version: "1.16"
+standard_version: "1.18"
 
 # Audience profiles. A repo declares one; everything else is a default, never an
 # inference. Declare it as `10x-profile: <name>` in the repo's CLAUDE.md or
@@ -151,6 +160,30 @@ checks:
     probe: '_ci_gate_effective'
     expected: "Every wired quality gate can fail. No lint, test, typecheck or audit command in a workflow or the Makefile ends in `|| true` or `|| :`; a lint run with `--fix` in CI (directly or through a `lint` script that carries it) is followed by an unscoped `git diff --exit-code` or `git status --porcelain` check; no dependency bot entry sets `open-pull-requests-limit: 0`. Judgment part, for the agent: no gate step carries `continue-on-error: true` unless a later step fails on its outcome, no test suite is skipped wholesale for a service the CI never starts, no typecheck or test script is empty or `exit 0`, and `ignoreBuildErrors` is not set on the only build that type-checks."
     remediation: {skill: ci, ref: shell-gates.md}
+
+  - id: ci.action_pinned
+    dimension: ci
+    applies_to: [all]
+    severity: P1
+    probe: '_ci_action_pinned'
+    expected: "Every third-party `uses:` in .github/workflows is pinned to a full 40-hex commit SHA with the release tag in a trailing comment; a tag or branch ref is mutable. Judgment part, for the agent: a build-tag variant (e.g. `embed`) has its own test and lint step, and a tool the Makefile pins is not installed `@latest` in CI."
+    remediation: {skill: ci, ref: ci.yml}
+
+  - id: ci.workflow_audit
+    dimension: ci
+    applies_to: [all]
+    severity: P1
+    probe: 'grep -rqsE "zizmor" Makefile .github/workflows'
+    expected: "Workflows are audited by zizmor (offline, medium and above) in the same gate as lint, so a template injection, credential persistence or cache poisoning in a workflow fails the build."
+    remediation: {skill: ci, ref: ci.yml}
+
+  - id: lint.semgrep_pack
+    dimension: lint
+    applies_to: [go]
+    severity: P1
+    probe: 'ls .semgrep/*.y*ml >/dev/null 2>&1 && grep -qsE "semgrep .*--error" Makefile'
+    expected: "The 10x Go robustness pack (_shared/references/semgrep/) is copied to .semgrep/ and `make audit` runs semgrep with --error. A rule hit is fixed or silenced with `// nosemgrep: <id>` and a reason."
+    remediation: {skill: makefile, ref: makefile-go.md}
 
   - id: ci.package_coverage
     dimension: ci

@@ -73,6 +73,8 @@ type options struct {
 	excludes []string
 	json     bool
 	minLevel string
+	baseline string
+	minScore float64
 }
 
 type audit struct {
@@ -84,6 +86,20 @@ type audit struct {
 
 	thin, shortTitles []string
 	unfriendly        map[string]bool
+
+	discovered  int
+	fromSitemap bool
+	sm          *sitemapInfo
+	identity    *identity
+}
+
+// identity is what a URL audit actually read: the requested URL, the final
+// URL after redirects, the redirects, and the canonical host of that page.
+type identity struct {
+	Requested     string `json:"requested"`
+	Final         string `json:"final"`
+	Hops          []hop  `json:"hops"`
+	CanonicalHost string `json:"canonical_host"`
 }
 
 func (a *audit) add(section, check, level, message, fix, where string) {
@@ -114,6 +130,7 @@ func (a *audit) run() error {
 	a.siteFiles()
 	a.stylesheets()
 	if a.site.remote {
+		a.redirectChecks()
 		a.transport()
 	}
 	return nil
@@ -145,6 +162,7 @@ func (a *audit) loadPages() error {
 		a.crawl()
 		return nil
 	}
+	defer func() { a.discovered = len(a.pages) }()
 	files := []string{a.opts.target}
 	if isDir(a.opts.target) {
 		files = nil
@@ -195,8 +213,29 @@ func matchesAny(res []*regexp.Regexp, s string) bool {
 	return false
 }
 
+// crawl audits up to maxPages pages: the home page then the sitemap URLs of
+// the same host in sorted order, or, without a sitemap, the pages reached by
+// following links from the home page.
 func (a *audit) crawl() {
-	queue, seen := []string{a.opts.target}, map[string]bool{}
+	hops, home := a.site.redirects(a.opts.target)
+	a.identity = &identity{Requested: a.opts.target, Final: home, Hops: hops}
+	a.site.origin = urlSplit(home).scheme + "://" + urlSplit(home).netloc
+	a.site.host = urlSplit(home).netloc
+	if u := urlSplit(home); u.path == "" {
+		u.path = "/"
+		home = u.String()
+	}
+	if urls := a.sitemapPages(home); len(urls) > 0 {
+		a.discovered, a.fromSitemap = len(urls), true
+		for _, url := range urls {
+			if len(a.pages) >= a.opts.maxPages {
+				break
+			}
+			a.fetchPage(url)
+		}
+		return
+	}
+	queue, seen := []string{home}, map[string]bool{}
 	for len(queue) > 0 && len(a.pages) < a.opts.maxPages {
 		url := urlDefrag(queue[0])
 		queue = queue[1:]
@@ -204,17 +243,10 @@ func (a *audit) crawl() {
 			continue
 		}
 		seen[url] = true
-		status, headers, body := a.site.fetch(url, false)
-		ctype, ok := headers["content-type"]
-		if !ok {
-			ctype = "html"
-		}
-		if status != 200 || !strings.Contains(ctype, "html") {
+		p := a.fetchPage(url)
+		if p == nil {
 			continue
 		}
-		p := parsePage(url, body)
-		p.headers = headers
-		a.pages = append(a.pages, p)
 		for _, an := range p.anchors {
 			href := urlJoin(url, an.attrs["href"])
 			if a.site.isInternal(href) && strings.HasPrefix(href, a.site.origin) {
@@ -222,6 +254,44 @@ func (a *audit) crawl() {
 			}
 		}
 	}
+	pending := map[string]bool{}
+	for _, url := range queue {
+		if url = urlDefrag(url); !seen[url] {
+			pending[url] = true
+		}
+	}
+	a.discovered = len(a.pages) + len(pending)
+}
+
+// sitemapPages returns home followed by the sorted, deduplicated sitemap URLs
+// on the audited host, or nil when the sitemap lists none.
+func (a *audit) sitemapPages(home string) []string {
+	set := map[string]bool{}
+	for _, loc := range a.sitemap().locs {
+		if loc = urlDefrag(loc); urlSplit(loc).netloc == a.site.host && loc != home {
+			set[loc] = true
+		}
+	}
+	if len(set) == 0 {
+		return nil
+	}
+	return append([]string{home}, sortedKeys(set)...)
+}
+
+// fetchPage adds the page at url when it answers 200 with HTML and returns it.
+func (a *audit) fetchPage(url string) *page {
+	status, headers, body := a.site.fetch(url, false)
+	ctype, ok := headers["content-type"]
+	if !ok {
+		ctype = "html"
+	}
+	if status != 200 || !strings.Contains(ctype, "html") {
+		return nil
+	}
+	p := parsePage(url, body)
+	p.headers = headers
+	a.pages = append(a.pages, p)
+	return p
 }
 
 func (a *audit) onPage(p *page) {
@@ -574,6 +644,7 @@ func (a *audit) performance(p *page) {
 				"append &display=swap or self-host with font-display: swap", w)
 		}
 	}
+	a.renderBlockingCSS(p)
 	if resources > 50 {
 		a.add(performance, "requests", "WARN", fmt.Sprintf("%d scripts/stylesheets/images", resources), "bundle CSS/JS, lazy-load images", w)
 	}
@@ -588,13 +659,61 @@ func (a *audit) performance(p *page) {
 		}
 		a.add(performance, "deprecated-html", "WARN", "deprecated tags: {"+strings.Join(counts, ", ")+"}", "replace with semantic HTML + CSS", w)
 	}
-	if a.site.remote && p.headers != nil {
-		switch p.headers["content-encoding"] {
-		case "gzip", "br", "zstd", "deflate":
-		default:
-			a.add(performance, "compression", "FAIL", "HTML served uncompressed", "enable gzip/brotli on the server or CDN", w)
+	if a.site.remote && p.headers != nil && !compressed(p.headers["content-encoding"]) {
+		a.compressionCheck(p)
+	}
+}
+
+func compressed(encoding string) bool {
+	switch encoding {
+	case "gzip", "br", "zstd", "deflate":
+		return true
+	}
+	return false
+}
+
+// compressionCheck fails only when two more GETs, one of them brotli-capable,
+// also come back uncompressed: a server can skip compression on one response.
+func (a *audit) compressionCheck(p *page) {
+	final, encoding := p.url, p.headers["content-encoding"]
+	for _, accept := range []string{"gzip", "br, gzip"} {
+		if url, enc := a.site.contentEncoding(p.url, accept); url != "" {
+			final, encoding = url, enc
+		}
+		if compressed(encoding) {
+			return
 		}
 	}
+	if encoding == "" {
+		encoding = "none"
+	}
+	a.add(performance, "compression", "FAIL",
+		fmt.Sprintf("HTML served uncompressed: %s answered content-encoding %s to 3 GETs (Accept-Encoding gzip, gzip, then br, gzip)", final, encoding),
+		"enable gzip/brotli on the server or CDN", p.url)
+}
+
+const renderBlockingCSSFix = "inline critical CSS, bundle the rest, load non-critical sheets with media or preload"
+
+// renderBlockingCSS counts the <head> stylesheets that block rendering: not
+// disabled, not preloaded, and with no media other than all or screen.
+func (a *audit) renderBlockingCSS(p *page) {
+	n := 0
+	for _, l := range p.headLinks {
+		rel := pyFields(strings.ToLower(l["rel"]))
+		media := strings.ToLower(pyStrip(l["media"]))
+		if contains(rel, "stylesheet") && !contains(rel, "preload") && !l.has("disabled") &&
+			(media == "" || media == "all" || media == "screen") {
+			n++
+		}
+	}
+	level := "WARN"
+	switch {
+	case n < 4:
+		return
+	case n <= 8:
+		level = "INFO"
+	}
+	a.add(performance, "render-blocking-css", level, fmt.Sprintf("%d render-blocking stylesheets in <head>", n), renderBlockingCSSFix, p.url)
 }
 
 func (a *audit) imageChecks(p *page) {

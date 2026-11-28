@@ -15,7 +15,7 @@
 #                           (default: read `10x-profile:` from CLAUDE.md, else public)
 set -u
 
-STANDARD_VERSION="1.16"
+STANDARD_VERSION="1.18"
 TARGET="${1:-.}"
 cd "$TARGET" 2>/dev/null || { echo "conform: cannot enter $TARGET" >&2; exit 2; }
 
@@ -128,6 +128,12 @@ _ci_gate_effective() {
   done
   ! grep -qsE 'open-pull-requests-limit: *0([^0-9]|$)' .github/dependabot.yml .github/dependabot.yaml
 }
+# Every third-party `uses:` ref in a workflow is a 40-hex commit SHA. Local
+# (`./`) and `docker://` refs are exempt.
+_ci_action_pinned() {
+  ! grep -rhsE 'uses:[[:space:]]*[A-Za-z0-9_.-]+/[^@[:space:]]+@' .github/workflows 2>/dev/null \
+    | grep -qvE '@[0-9a-f]{40}([[:space:]]|$)'
+}
 # dependabot.yml exists and every directory it names exists (a glob must match).
 _gov_dependabot() {
   f=.github/dependabot.yml; [ -f "$f" ] || f=.github/dependabot.yaml
@@ -142,6 +148,9 @@ _gov_dependabot() {
 CHECKS='
 ci.audit|go|P0||grep -rqsE "make audit" .github/workflows
 ci.gate_effective|all|P1||_ci_gate_effective
+ci.action_pinned|all|P1||_ci_action_pinned
+ci.workflow_audit|all|P1||grep -rqsE "zizmor" Makefile .github/workflows
+lint.semgrep_pack|go|P1||ls .semgrep/*.y*ml >/dev/null 2>&1 && grep -qsE "semgrep .*--error" Makefile
 version.stamp|go-service,go-cli|P0||grep -qsE "\-X .*\.Version=" Makefile && grep -rqs ReadBuildInfo --include=*.go .
 docker.nonroot|go-service,web-app|P0||grep -qsE "^USER +[A-Za-z1-9]" Dockerfile* && ! grep -qsE "^USER +root" Dockerfile*
 compose.security_headers|go-service,web-app|P0||grep -qsE "headers\.stsSeconds" docker-compose.prod.yml || grep -rqsE "Strict-Transport-Security" --include=*.go .

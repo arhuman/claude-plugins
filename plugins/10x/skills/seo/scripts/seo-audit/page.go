@@ -70,6 +70,7 @@ type page struct {
 	hasTitle      bool
 	metas, props  map[string]string
 	links         []attrs
+	headLinks     []attrs
 	scripts       []script
 	jsonld        []string
 	headings      []heading
@@ -168,6 +169,9 @@ func (ps *pageParser) start(tag string, a attrs) {
 		p.readMeta(a)
 	case tag == "link":
 		p.links = append(p.links, a)
+		if ps.inHead {
+			p.headLinks = append(p.headLinks, a)
+		}
 	case tag == "script":
 		p.scripts = append(p.scripts, script{attrs: a, inHead: ps.inHead})
 		if a["type"] == "application/ld+json" {

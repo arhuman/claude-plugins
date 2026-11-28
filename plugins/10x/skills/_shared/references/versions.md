@@ -17,6 +17,7 @@ config identical.
 - Repository static checks
 - GitHub Actions (pin in every workflow)
 - Reconciled drift (why these values)
+- Pinned action SHAs
 
 ## Go toolchain
 
@@ -44,6 +45,8 @@ The golangci-lint version pinned here MUST equal the `version:` field passed to
 
 | Tool | Version | Install |
 |------|---------|---------|
+| semgrep | `1.181.0` | `pip install`; runs the shared pack from `.semgrep/` |
+| zizmor | `1.31.1` | `pip install`; `--offline --min-severity medium` |
 | spproof | `v0.2.0` | `make tools` in this repo: the release's `install.sh` with `VERSION` pinned, checksum-verified |
 
 The Makefile's `SPPROOF_VERSION` must equal this pin; `make policy` refuses to
@@ -124,8 +127,11 @@ Observed across the reference repos before this baseline was set:
 Pick the newest observed and move every repo to it; do not leave two workflows
 on different majors.
 
-Both repos pin actions by commit SHA with the tag in a trailing comment
-(`actions/checkout@3d3c42e5… # v7.0.1`); ansible-static-lint does this
-throughout, autopost uses bare tags. The majors above are what this table
-governs: SHA-pinning is a separate hardening choice, and where a repo uses it
-the comment must agree with the major pinned here.
+## Pinned action SHAs
+
+Every `uses:` is `owner/repo@<40-hex sha> # <tag>`. The `ci/references/*.yml` templates carry the current SHAs: copy, do not retype. Resolve a missing one with `gh api repos/<owner>/<repo>/git/ref/tags/<tag>` (dereference annotated tags); bump SHA and comment together. Not templated:
+
+| Action | Tag | SHA |
+|--------|-----|-----|
+| `docker/setup-buildx-action` | `v3.12.0` | `8d2750c68a42422c14e847fe6c8ac0403b4cbd6f` |
+| `docker/build-push-action` | `v6.19.2` | `10e90e3645eae34f1e60eeb005ba3a3d33f178e8` |

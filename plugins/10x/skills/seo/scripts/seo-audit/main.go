@@ -18,6 +18,7 @@ import (
 	"net/http"
 	"os"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -39,10 +40,12 @@ func parseArgs(args []string, stderr io.Writer) (options, error) {
 	fs := flag.NewFlagSet("seo-audit", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	fs.StringVar(&opts.baseURL, "base-url", "", "public URL of a directory target (canonical, sitemap, hreflang)")
-	fs.IntVar(&opts.maxPages, "max-pages", 1, "pages to crawl for a URL target")
+	fs.IntVar(&opts.maxPages, "max-pages", 50, "pages to audit for a URL target: home first, then its sitemap (else linked pages)")
 	fs.Var((*multiFlag)(&opts.excludes), "exclude", "skip directory files matching GLOB, relative to the target (repeatable), e.g. 'slides/*'")
 	fs.BoolVar(&opts.json, "json", false, "machine-readable output")
 	fs.StringVar(&opts.minLevel, "min-level", "INFO", "lowest level shown: INFO, WARN or FAIL")
+	fs.StringVar(&opts.baseline, "baseline", "", "previous -json output to compare with (same score model and -min-level)")
+	fs.Float64Var(&opts.minScore, "min-score", 0, "also exit 1 when Overall is below this score")
 	fs.Usage = func() {
 		fmt.Fprintln(stderr, "usage: seo-audit [flags] <dir|file|url> [flags]")
 		fs.PrintDefaults()
@@ -64,6 +67,9 @@ func parseArgs(args []string, stderr io.Writer) (options, error) {
 	opts.target = positional[0]
 	if _, ok := rank[opts.minLevel]; !ok {
 		return opts, usageError(fs, "-min-level must be INFO, WARN or FAIL")
+	}
+	if opts.minScore < 0 || opts.minScore > 100 {
+		return opts, usageError(fs, "-min-score must be between 0 and 100")
 	}
 	if !isURL(opts.target) {
 		if _, err := os.Stat(opts.target); err != nil {
@@ -88,34 +94,102 @@ func run(args []string, stdout, stderr io.Writer, client *http.Client) int {
 		fmt.Fprintln(stderr, "seo-audit: error:", err)
 		return 2
 	}
+	var prev *baseline
+	if opts.baseline != "" {
+		if prev, err = loadBaseline(opts.baseline); err != nil {
+			fmt.Fprintln(stderr, "seo-audit: error:", err)
+			return 2
+		}
+	}
 	a := &audit{site: newSite(opts.target, opts.baseURL, client), opts: opts}
 	if err := a.run(); err != nil {
 		fmt.Fprintln(stderr, err)
 		return 2
 	}
+	if a.fromSitemap {
+		fmt.Fprintf(stderr, "Auditing %d of %d sitemap URLs (use -max-pages 1 for the home page only)\n", len(a.pages), a.discovered)
+	}
+	scorer := scoring{pages: len(a.pages), discovered: a.discovered, remote: a.site.remote, home: a.site.origin + "/"}
+	sc, imps := scorer.score(a.findings), scorer.improvements(a.findings)
 	shown := []finding{}
 	for _, f := range a.findings {
 		if rank[f.Level] >= rank[opts.minLevel] {
 			shown = append(shown, f)
 		}
 	}
+	var diff *baselineDiff
+	if prev != nil {
+		d := compareBaseline(prev, sc, shown)
+		diff = &d
+	}
 	if opts.json {
 		enc := json.NewEncoder(stdout)
 		enc.SetEscapeHTML(false)
 		enc.SetIndent("", "  ")
 		_ = enc.Encode(struct {
-			Pages    int       `json:"pages"`
-			Findings []finding `json:"findings"`
-		}{len(a.pages), shown})
+			Target       *identity     `json:"target,omitempty"`
+			Pages        int           `json:"pages"`
+			Findings     []finding     `json:"findings"`
+			Score        score         `json:"score"`
+			Improvements []improvement `json:"improvements"`
+			Baseline     *baselineDiff `json:"baseline,omitempty"`
+		}{a.identity, len(a.pages), shown, sc, imps, diff})
 	} else {
+		printIdentity(stdout, a.identity)
 		printGrouped(stdout, len(a.pages), shown)
+		printScore(stdout, sc, imps)
+		if diff != nil {
+			printBaseline(stdout, *diff)
+		}
 	}
 	for _, f := range a.findings {
 		if f.Level == "FAIL" {
 			return 1
 		}
 	}
+	if sc.Overall < opts.minScore {
+		return 1
+	}
 	return 0
+}
+
+// loadBaseline reads a previous -json output and refuses one scored by
+// another model version: scores are comparable only within one version.
+func loadBaseline(path string) (*baseline, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("baseline: %w", err)
+	}
+	var b baseline
+	if err := json.Unmarshal(raw, &b); err != nil {
+		return nil, fmt.Errorf("baseline %s is not -json output: %w", path, err)
+	}
+	if b.Score.ModelVersion != scoreModelVersion {
+		return nil, fmt.Errorf("baseline %s uses score model %s, this run uses model %s: compare only within one model version (re-run the baseline audit with this version)",
+			path, b.Score.ModelVersion, scoreModelVersion)
+	}
+	return &b, nil
+}
+
+// printIdentity writes the requested and final URL of a URL audit; nil writes nothing.
+func printIdentity(w io.Writer, id *identity) {
+	if id == nil {
+		return
+	}
+	codes := make([]string, len(id.Hops))
+	for i, h := range id.Hops {
+		codes[i] = strconv.Itoa(h.Status)
+	}
+	plural := "s"
+	if len(id.Hops) == 1 {
+		plural = ""
+	}
+	canonical := id.CanonicalHost
+	if canonical == "" {
+		canonical = "none"
+	}
+	fmt.Fprintf(w, "Requested %s, final %s after %d redirect%s (%s); canonical host %s\n",
+		id.Requested, id.Final, len(id.Hops), plural, strings.Join(codes, ", "), canonical)
 }
 
 // printGrouped merges findings that differ only by page, then lists them per

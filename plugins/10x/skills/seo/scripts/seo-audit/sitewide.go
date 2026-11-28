@@ -12,6 +12,9 @@ import (
 	"time"
 )
 
+// msgDisallowAll is the robots-txt message the score caps on.
+const msgDisallowAll = "robots.txt disallows /"
+
 var (
 	disallowAllRe = regexp.MustCompile(`(?im)^disallow:\s*/\s*$`)
 	sitemapLineRe = regexp.MustCompile(`(?im)^sitemap:\s*(\S+)`)
@@ -93,19 +96,22 @@ func (a *audit) linksToSocial() bool {
 	return false
 }
 
-func (a *audit) siteFiles() {
+// sitemapInfo holds robots.txt and the sitemap it declares, read once per audit.
+type sitemapInfo struct {
+	robotsStatus int
+	robots       string
+	locs         []string
+	codes        map[string]bool
+}
+
+// sitemap reads robots.txt and the sitemaps it declares, else /sitemap.xml,
+// on the first call and returns the same result afterwards.
+func (a *audit) sitemap() *sitemapInfo {
+	if a.sm != nil {
+		return a.sm
+	}
 	o := a.site.origin
 	status, _, robots := a.site.fetch(o+"/robots.txt", false)
-	if status != 200 {
-		a.add(onPage, "robots-txt", "FAIL", "no robots.txt", "serve robots.txt with a Sitemap: line", "site")
-	} else {
-		if disallowAllRe.MatchString(robots) {
-			a.add(onPage, "robots-txt", "FAIL", "robots.txt disallows /", "allow crawling of public pages", "site")
-		}
-		if !strings.Contains(strings.ToLower(robots), "sitemap:") {
-			a.add(onPage, "robots-txt", "WARN", "robots.txt has no Sitemap: line", "add Sitemap: absolute URL", "site")
-		}
-	}
 	var sitemaps []string
 	for _, m := range sitemapLineRe.FindAllStringSubmatch(robots, -1) {
 		sitemaps = append(sitemaps, m[1])
@@ -114,10 +120,28 @@ func (a *audit) siteFiles() {
 		sitemaps = []string{o + "/sitemap.xml"}
 	}
 	locs, codes := a.readSitemaps(sitemaps, 0)
-	if len(locs) == 0 {
+	a.sm = &sitemapInfo{status, robots, locs, codes}
+	return a.sm
+}
+
+func (a *audit) siteFiles() {
+	o := a.site.origin
+	sm := a.sitemap()
+	status, robots := sm.robotsStatus, sm.robots
+	if status != 200 {
+		a.add(onPage, "robots-txt", "FAIL", "no robots.txt", "serve robots.txt with a Sitemap: line", "site")
+	} else {
+		if disallowAllRe.MatchString(robots) {
+			a.add(onPage, "robots-txt", "FAIL", msgDisallowAll, "allow crawling of public pages", "site")
+		}
+		if !strings.Contains(strings.ToLower(robots), "sitemap:") {
+			a.add(onPage, "robots-txt", "WARN", "robots.txt has no Sitemap: line", "add Sitemap: absolute URL", "site")
+		}
+	}
+	if len(sm.locs) == 0 {
 		a.add(onPage, "sitemap", "FAIL", "no readable XML sitemap", "generate sitemap.xml listing canonical URLs", "site")
 	}
-	a.hreflangConsistency(codes)
+	a.hreflangConsistency(sm.codes)
 	if status, _, _ := a.site.fetch(o+"/llms.txt", a.site.remote); status != 200 {
 		a.add(geo, "llms-txt", "INFO", "no /llms.txt", "publish llms.txt: site summary + key page links in Markdown", "site")
 	}
@@ -318,6 +342,55 @@ func (a *audit) cacheCheck(headers map[string]string, path string) {
 	}
 	a.add(performance, "cache", "WARN", fmt.Sprintf("%s: cache-control %s", path, pyRepr(cc)),
 		"static assets: max-age=31536000, immutable when fingerprinted", "site")
+}
+
+// redirectCount counts the redirects of a chain, except a first hop that
+// only upgrades http to https on the same host.
+func redirectCount(hops []hop) int {
+	if len(hops) == 0 {
+		return 0
+	}
+	from, to := urlSplit(hops[0].From), urlSplit(hops[0].To)
+	if from.scheme == "http" && to.scheme == "https" && from.netloc == to.netloc {
+		return len(hops) - 1
+	}
+	return len(hops)
+}
+
+// redirectChecks reports a long redirect chain to the audited page and a
+// final host that is neither the canonical host nor reached permanently.
+func (a *audit) redirectChecks() {
+	id, home := a.identity, a.pages[0]
+	for _, l := range home.links {
+		if contains(pyFields(strings.ToLower(l["rel"])), "canonical") {
+			id.CanonicalHost = urlSplit(l["href"]).netloc
+			break
+		}
+	}
+	const fix = "redirect every host variant with a 301 or 308 to the canonical host"
+	if n := redirectCount(id.Hops); n >= 2 {
+		steps := make([]string, len(id.Hops))
+		for i, h := range id.Hops {
+			steps[i] = fmt.Sprintf("%s %d", h.From, h.Status)
+		}
+		level := "WARN"
+		if n >= 4 {
+			level = "FAIL"
+		}
+		a.add(onPage, "redirect-chain", level, fmt.Sprintf("%d redirects before the page: %s", n, strings.Join(steps, ", ")),
+			"link and redirect straight to the final URL", home.url)
+	}
+	final := urlSplit(id.Final).netloc
+	if id.CanonicalHost != "" && id.CanonicalHost != final {
+		a.add(onPage, "host-canonical", "WARN", fmt.Sprintf("final host %s differs from canonical host %s", final, id.CanonicalHost), fix, home.url)
+	}
+	for _, h := range id.Hops {
+		from, to := urlSplit(h.From).netloc, urlSplit(h.To).netloc
+		if from != to && h.Status != 301 && h.Status != 308 {
+			a.add(onPage, "host-canonical", "WARN", fmt.Sprintf("%s reaches %s through a %d, not a permanent 301/308", from, to, h.Status), fix, home.url)
+			break
+		}
+	}
 }
 
 func (a *audit) transport() {

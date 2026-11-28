@@ -19,7 +19,7 @@ Every `go.mod` directory must contain `LICENSE`.
     name: license
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Every module ships a LICENSE file
         run: |
           set -euo pipefail
@@ -44,7 +44,7 @@ Gate forbidden public-tree vocabulary; exclude generated files and the defining 
     name: public tree hygiene
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: No forbidden vocabulary in the public tree
         run: |
           set -euo pipefail
@@ -92,7 +92,7 @@ For exercised production packages add `-coverpkg=./internal/...,./helpers/...`; 
 ```yaml
       - name: Publish coverage report
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: coverage-report
           path: coverage.html

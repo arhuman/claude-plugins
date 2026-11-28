@@ -33,6 +33,8 @@ LINE_LIMIT ?= 500
 # Pinned tool versions: must match ../../_shared/references/versions.md
 GOLANGCI_VERSION    ?= v2.14.0
 GOVULNCHECK_VERSION ?= v1.7.0
+SEMGREP_VERSION     ?= 1.181.0
+ZIZMOR_VERSION      ?= 1.31.1
 
 # VERSION_PKG declares Version/GitCommit/BuildDate (main or internal/version).
 VERSION_PKG ?= main
@@ -55,13 +57,15 @@ Replace `progname` and entry point with project names. Load `version-go.md` for 
 ## Targets
 
 ```makefile
-## audit: run quality control checks (mod verify, lint, vuln scan, coverage gate)
+## audit: run quality control checks (mod verify, lint, vuln scan, semgrep pack, workflow audit, coverage gate)
 audit: cover
 	@[ "v$$(golangci-lint version --short 2>/dev/null)" = "$(GOLANGCI_VERSION)" ] || $(MAKE) tools
 	@govulncheck -version 2>/dev/null | grep -qF "govulncheck@$(GOVULNCHECK_VERSION)" || $(MAKE) tools
 	go mod verify
 	golangci-lint run ./...
 	govulncheck ./...
+	semgrep --config .semgrep --error --metrics=off --quiet .
+	zizmor --offline --quiet --min-severity medium .github/workflows
 
 ## build: build the static Go binary with version metadata
 # CGO_ENABLED=0 => static binary (runs in scratch/alpine); -trimpath => reproducible paths; -s -w => strip debug info
@@ -124,6 +128,7 @@ tools:
 	@go install github.com/swaggo/swag/cmd/swag@latest
 	@go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_VERSION)
 	@go install golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION)
+	@pip install --quiet semgrep==$(SEMGREP_VERSION) zizmor==$(ZIZMOR_VERSION)
 	@echo "Tools installed in $(shell go env GOBIN || go env GOPATH)/bin"
 ```
 

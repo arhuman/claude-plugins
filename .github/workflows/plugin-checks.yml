@@ -9,7 +9,7 @@ jobs:
   checks:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # Pinned, not the runner's preinstalled copy: a lint gate that moves
       # with the image changes its verdict without a commit to blame.
       - name: Install shellcheck

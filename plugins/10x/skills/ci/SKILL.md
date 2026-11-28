@@ -24,7 +24,9 @@ CI must call the same Makefile targets as local development. Add workflows when 
 - Go matrix: `fail-fast: false`, `go: ["<go.mod floor>", "stable"]`; release builds use stable. Use `actions/setup-go` caching; outside a matrix prefer `go-version-file: go.mod`.
 - Call `make build`, `make test`, `make audit`; audit depends on cover and fails below `COVER_MIN`. Without that target, use the reference's inline awk gate.
 - Copy action/tool pins from the shared versions reference at scaffold time, never duplicate them in comments. CI golangci-lint must match Makefile `tools` and `.golangci.yml` schema.
-- Build every build-tag variant; ship Dependabot for `gomod` and `github-actions`.
+- Build, test and lint every build-tag variant (default plus each tag, e.g. `embed`): CI runs `go test -tags <t> ./...` and `make audit` passes the tags to golangci-lint. Ship Dependabot for `gomod` and `github-actions`.
+- Pin every `uses:` to a full 40-hex commit SHA with the release tag in a trailing comment, copied from the `references/*.yml` templates (`versions.md` lists the rest); never a mutable tag. Dependabot keeps them current.
+- Install tools at the Makefile's pin, never `@latest`.
 - Tags `v*` trigger goreleaser: static, `-trimpath`, stamped binaries for linux/darwin/windows × amd64/arm64. Stamp `Version` as `v{{ .Version }}`; archive names stay unprefixed.
 - For `sboms:`/`signs:`, install `anchore/sbom-action/download-syft` and `sigstore/cosign-installer`; grant `id-token: write`.
 - Cosign signing uses `--bundle=${signature}` and `${artifact}.sigstore.json`, never `--output-signature`/`--output-certificate` (cosign 3 bundle contract).
@@ -38,6 +40,7 @@ CI must call the same Makefile targets as local development. Add workflows when 
 
 - `actionlint` clean; skip only if unavailable and report it.
 - Verify CI invokes build/test/audit, has `contents: read` and no write grants; CI/Makefile have one golangci-lint pin.
+- No `uses:` outside 40-hex SHA form (`ci.action_pinned`); every build-tag variant tested and linted; `make audit` runs semgrep (pack `../_shared/references/semgrep/go-robustness.yml` copied to `.semgrep/`) and zizmor.
 - `.github/dependabot.yml` covers both ecosystems.
 - Release in scope: full-history checkout and `goreleaser check` pass (report missing tool).
 - `grep -nE 'PROJECT|USER/|delete this' .goreleaser.yaml .github/workflows/*.yml` is empty after copying templates.

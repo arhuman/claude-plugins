@@ -1,0 +1,141 @@
+# 10x Go robustness pack (semgrep). Copy to .semgrep/ in the target repo; the
+# Makefile `audit` target runs it with --error. Rules: transaction without a
+# deferred Rollback, bufio.Scanner without Err(), query in a loop, unbounded
+# io.ReadAll on a body. Fixtures: go-robustness.go, run with
+#   semgrep --test .semgrep
+# A hit is a lead the shape suggests; when the guarantee lives elsewhere, silence
+# that line with `// nosemgrep: <rule id>` and a one-line reason.
+rules:
+  - id: go.tx-no-deferred-rollback
+    languages: [go]
+    severity: WARNING
+    message: >-
+      Transaction begun with no deferred Rollback: any early return or panic
+      between Begin and Commit leaves it open, holding its connection and locks.
+      Add `defer tx.Rollback()` right after the error check; it is a no-op after
+      Commit.
+    metadata:
+      root_cause: RC30-tx-no-rollback
+    # Tests are RC14 (semgrep:go.test-tx-no-rollback); semgrep's default
+    # ignore list already skips *_test.go when scanning a directory.
+    patterns:
+      - pattern-either:
+          - pattern: $TX, $ERR := $DB.$BEGIN(...)
+          - pattern: $TX, $ERR = $DB.$BEGIN(...)
+          # Single-value form (GORM). Semgrep also matches `a, b :=` against
+          # `$X :=`, so the two-value shapes are excluded from this branch.
+          - patterns:
+              - pattern: $TX := $DB.$BEGIN(...)
+              - pattern-not: $A, $B := $DB.$BEGIN(...)
+      - metavariable-regex:
+          metavariable: $BEGIN
+          regex: ^(Begin|BeginTx|Beginx|BeginTxx|MustBegin|MustBeginTx)$
+      - pattern-inside: |
+          func $F(...) $RET { ... }
+      - pattern-not-inside: |
+          $TX, $ERR := $DB.$BEGIN(...)
+          ...
+          defer $TX.Rollback(...)
+      - pattern-not-inside: |
+          $TX, $ERR = $DB.$BEGIN(...)
+          ...
+          defer $TX.Rollback(...)
+      - pattern-not-inside: |
+          $TX := $DB.$BEGIN(...)
+          ...
+          defer $TX.Rollback(...)
+      # A Rollback inside a deferred closure (recover, or a checked error).
+      - pattern-not-inside: |
+          func $F(...) $RET {
+            ...
+            defer func() {
+              ...
+              $TX.Rollback(...)
+              ...
+            }()
+            ...
+          }
+      # Ownership leaves the function: the caller rolls back.
+      - pattern-not-inside: |
+          func $F(...) $RET {
+            ...
+            return $TX, ...
+          }
+
+  - id: go.scanner-err-unchecked
+    languages: [go]
+    severity: WARNING
+    message: >-
+      bufio.Scanner loop with no Err() check after it: Scan returns false on an
+      error exactly as at end of input, so a read error or a line over the
+      buffer size (bufio.ErrTooLong) ends the loop silently on truncated input.
+    metadata:
+      root_cause: RC11-unbounded-read
+    patterns:
+      - pattern: |
+          for $S.Scan() { ... }
+      - pattern-not-inside: |
+          for $S.Scan() { ... }
+          ...
+          <... $S.Err() ...>
+
+  - id: go.query-in-loop
+    languages: [go]
+    severity: WARNING
+    message: >-
+      Query or repository call inside a loop: one round trip per item, so the
+      cost grows with the data. Batch it (IN, a bulk insert, a join) or load the
+      set once before the loop.
+    metadata:
+      root_cause: RC13-query-in-loop
+    patterns:
+      - pattern-either:
+          - pattern-inside: |
+              for ... { ... }
+          - pattern-inside: |
+              for $K, $V := range $X { ... }
+          - pattern-inside: |
+              for $K := range $X { ... }
+          - pattern-inside: |
+              for range $X { ... }
+      - pattern: $DB.$M(...)
+      # No type information: the receiver name stands for the database handle.
+      - metavariable-regex:
+          metavariable: $DB
+          regex: (?i)^(.*\.)?(db|tx|conn|pool|pgx?pool|sqlx?|database|gormdb|orm|queries|querier|repo|repository|store)$
+      - metavariable-regex:
+          metavariable: $M
+          regex: ^(Query|QueryRow|Exec|NamedExec|Get|Select|Find|First|Last|Take|Create|Save|Update|Updates|Delete|Insert|Upsert|Load|Fetch|List|Count|Exists)
+      # A loop that retries the same call is not a per-item round trip.
+      - pattern-not-inside: |
+          for $I := 0; $I < $N; $I++ {
+            ...
+            if $ERR == nil {
+              ...
+            }
+            ...
+          }
+
+  - id: go.readall-unbounded
+    languages: [go]
+    severity: WARNING
+    message: >-
+      io.ReadAll on a request or response body, or stdin, with no size limit: a
+      large or endless input exhausts memory. Wrap it in io.LimitReader (read
+      limit+1 to detect overflow) or apply http.MaxBytesReader first.
+    metadata:
+      root_cause: RC11-unbounded-read
+    patterns:
+      - pattern-either:
+          - pattern: io.ReadAll($R)
+          - pattern: ioutil.ReadAll($R)
+      # Anchored: io.LimitReader(r.Body, n) contains r.Body but is bounded.
+      - metavariable-regex:
+          metavariable: $R
+          regex: ^(\w+\.)*Body$|^os\.Stdin$
+      - pattern-not-inside: |
+          $B = http.MaxBytesReader(...)
+          ...
+      - pattern-not-inside: |
+          $B := http.MaxBytesReader(...)
+          ...
