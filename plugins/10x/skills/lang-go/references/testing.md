@@ -16,6 +16,7 @@
 - Coverage
 - Golden Files
 - Build-Tag Matrix
+- Contract Parity
 - Shared Helpers (internal/testutil)
 - Short Tests
 - Integration Tests
@@ -102,7 +103,11 @@ Run `go test -run TestRenderReport -update` only subject to the assertion-approv
 
 ## Build-Tag Matrix
 
-When build tags select implementations (embedded/external, CGO/pure-Go), give each a real build and test. Put implementations behind opposite tags (`//go:build embed`, `//go:build !embed`), with shared tests compiling under both. CI runs default `go test ./...` and `go test -tags embed ./...`; include every actual variant. Test no-op/stub variants for inert behavior too.
+When build tags select implementations (embedded/external, CGO/pure-Go), give each a real build and test. Put implementations behind opposite tags (`//go:build embed`, `//go:build !embed`), with shared tests compiling under both. CI runs default `go test ./...` and `go test -tags embed ./...`, and golangci-lint with the same tags (`--build-tags`); include every actual variant. A tagged file no lint run sees is unlinted. Test no-op/stub variants for inert behavior too.
+
+## Contract Parity
+
+When one behavior is exposed by several surfaces (CLI, MCP, HTTP), the owning package holds it and each surface stays thin. One table-driven test drives every surface with the same inputs (zero, absent, invalid included) and asserts identical output, status and error. A copy that cannot be removed is pinned by an equality test against the owner.
 
 ## Shared Helpers (internal/testutil)
 
