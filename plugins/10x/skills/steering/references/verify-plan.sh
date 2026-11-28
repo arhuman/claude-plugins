@@ -43,6 +43,7 @@ fi
 PRD="${PRD:-.claude/project/prd.md}"
 UX="${UX:-docs/ux.md}"
 ADR="${ADR:-docs/adr}"
+UCASES="${UCASES:-.claude/project/usecases.md}"
 
 # --- per-phase field extraction ---------------------------------------------
 # One record per phase: id<TAB>field<TAB>value
@@ -155,8 +156,12 @@ for id in $ids; do
             [ -f "$UX" ] || { warn "$id: $r cannot be resolved, no $UX"; continue; }
             grep -qE "^\|[ \t]*\**$scr\**[ \t]*\|" "$UX" \
               || warn "$id: screen '$scr' is not a row in $UX" ;;
+          UC-[0-9]*)
+            [ -f "$UCASES" ] || { note "$id: $r cannot be resolved, no $UCASES"; continue; }
+            grep -qE "^\|[ \t]*\**$r\**[ \t]*\|" "$UCASES" \
+              || warn "$id: $r is not a row in $UCASES" ;;
           GH-[0-9]*) : ;;   # never resolved: needs network and a token, would break offline determinism
-          *) warn "$id: reference '$r' has no known prefix (R / ADR- / UX: / GH- / none)" ;;
+          *) warn "$id: reference '$r' has no known prefix (R / ADR- / UX: / UC- / GH- / none)" ;;
         esac
       done ;;
     esac
@@ -239,9 +244,11 @@ if [ -n "$shared" ]; then
   fail=1
 fi
 
+# --- coverage ----------------------------------------------------------------
+allrefs=$(echo "$phases" | awk -F'\t' '$2=="Refs"{print $3}' | tr ',' '\n' | sed 's/^[ \t]*//; s/[ \t]*$//')
+
 # --- PRD coverage ------------------------------------------------------------
 if [ -f "$PRD" ]; then
-  allrefs=$(echo "$phases" | awk -F'\t' '$2=="Refs"{print $3}' | tr ',' '\n' | sed 's/^[ \t]*//; s/[ \t]*$//')
   awk -F'|' '/^\|[ \t]*\**R[0-9]+\**[ \t]*\|/ {
       id=$2; gsub(/^[ \t]+|[ \t]+$|\*/,"",id)
       pri=$4; gsub(/^[ \t]+|[ \t]+$/,"",pri)
@@ -250,6 +257,19 @@ if [ -f "$PRD" ]; then
     }' "$PRD" | while read -r rid; do
       [ -n "$rid" ] || continue
       echo "$allrefs" | grep -qxF "$rid" || note "$rid is a must requirement with no phase serving it"
+    done
+fi
+
+# --- use case coverage -------------------------------------------------------
+if [ -f "$UCASES" ]; then
+  awk -F'|' '/^\|[ \t]*\**UC-[0-9]+\**[ \t]*\|/ {
+      id=$2; gsub(/^[ \t]+|[ \t]+$|\*/,"",id)
+      pri=$5; gsub(/^[ \t]+|[ \t]+$/,"",pri)
+      sta=$6; gsub(/^[ \t]+|[ \t]+$/,"",sta)
+      if (tolower(pri)=="must" && tolower(sta)!="done" && tolower(sta)!="dropped") print id
+    }' "$UCASES" | while read -r uid; do
+      [ -n "$uid" ] || continue
+      echo "$allrefs" | grep -qxF "$uid" || note "$uid is a must use case with no phase serving it"
     done
 fi
 

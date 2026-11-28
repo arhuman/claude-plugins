@@ -14,6 +14,7 @@ two different spellings of the same artifact.
 | `.claude/project/archives/<plan>.md` | steering (`done`) | steering (phase-id allocation), `verify-plan.sh` | frozen `plan-format.md` shape | Permanent archive |
 | `<plan>.claimlock/` | _shared (`claim.sh`, called by loop) | `claim.sh` only | directory as mutex, `plan-format.md` | Transient, milliseconds; broken after 60s as a crash residue |
 | `.claude/project/prd.md` | steering (`init`) | `verify-plan.sh` (R-refs), humans | `steering/references/prd.md` | Durable steering doc |
+| `.claude/project/usecases.md` | steering (`init`; a row enters only through explicit approval in `add` or manual edit) | steering (`add`, `status`, `check`), `verify-plan.sh` (UC-refs), humans | `steering/references/usecases.md` | Durable steering doc |
 | `.claude/project/tech.md` | steering (`init`, `rule`) | humans, /tellme tier 1 | `steering/references/tech.md` | Durable steering doc |
 | `docs/ux.md` (foreign repo: `.claude/project/ux.md`) | steering (`init`, `rule`), loop (new screen rows) | loop gate, /design-handoff, `verify-ux.sh` | `ux-contract.md` | Durable, tracked. Both spellings resolve through `resolve-paths.sh`; never hardcode either |
 | `docs/adr/NNNN-<slug>.md` | steering (`rule`) | loop (Refs), `verify-adr.sh` | `../../steering/references/ADR-FORMAT.md` | Durable; superseded, never deleted |

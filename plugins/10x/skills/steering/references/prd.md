@@ -22,9 +22,13 @@ Ids are stable for life: never renumbered, never reused. A dropped requirement
 moves to `dropped`, it is not deleted, or the `Refs: R4` of past phases point at
 nothing. Plan phases cite these ids.
 
-| # | Requirement | Priority | Status |
-|---|-------------|----------|--------|
-| R1 | TODO | must | open |
+This table owns requirements; `usecases.md` owns user intent. The optional `UC`
+column traces a requirement to the use cases that motivate it; a cross-cutting
+requirement (security, performance) legitimately carries none.
+
+| # | Requirement | Priority | Status | UC |
+|---|-------------|----------|--------|----|
+| R1 | TODO | must | open | |
 
 ## Success criteria
 

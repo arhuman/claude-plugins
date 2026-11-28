@@ -40,7 +40,7 @@ Status legend: todo | backlog | doing | verified | blocked
 - Scope: <files or packages this phase may touch>
 - New deps: <module paths this phase may add, each naming the function it provides, or none>
 - Depends on: <phase ids, or none>
-- Refs: <requirement / ADR / screen / issue ids, or none>
+- Refs: <requirement / use case / ADR / screen / issue ids, or none>
 - Accept: `<runnable command that decides this phase>`
 - Status: todo
 
@@ -75,6 +75,7 @@ A comma-separated list of typed references. The prefix is the type:
 | Form | Target | Resolved by `check` |
 |---|---|---|
 | `R4` | a row in the Requirements table of `.claude/project/prd.md` | yes, blocking |
+| `UC-3` | a row in the Use cases table of `.claude/project/usecases.md` | yes, blocking |
 | `ADR-0007` | `docs/adr/0007-*.md` | yes, blocking |
 | `UX:dashboard` | a row in the Screens table of `docs/ux.md` | yes, blocking |
 | `UX:system` | a cross-cutting UI change touching no single screen | yes, blocking |
@@ -96,6 +97,13 @@ only one a script can decide. `UX:system` is the escape hatch for a change that
 touches every screen (a token, a layout primitive): naming one screen would be
 a lie, naming forty is unworkable, and without the hatch UI refactoring becomes
 structurally impossible.
+
+**Phases serving a use case.** A phase whose `Refs` names a `UC-<n>` commits to
+that use case's nominal flow: its `Accept:` must prove the journey end to end,
+not a slice of it. A variant of the flow becomes its own phase citing the same
+`UC-<n>`, so one use case is commonly served by several phases. This is a
+convention on how `Accept:` is written, inherited by the loop unchanged; the
+phase format carries nothing extra for it.
 
 ## Status
 

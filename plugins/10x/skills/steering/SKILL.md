@@ -12,13 +12,14 @@ Own documents and plans; never execute phases.
 | Artifact | Holds | Tracking on owned repos |
 |---|---|---|
 | `.claude/project/prd.md` | Requirements, unique stable `R1..Rn` ids | private |
+| `.claude/project/usecases.md` | User use cases, unique stable `UC-<n>` ids | private |
 | `.claude/project/tech.md` | Stack, conventions, reversible notes | private |
 | `.claude/plan/<slug>.md` | Phases, statuses, log | private |
 | `docs/adr/NNNN-slug.md` | Hard-to-reverse decisions | tracked |
 | `docs/ux.md` | Screens, components, state rules | tracked |
 | `CONTEXT.md` | Domain glossary only | tracked |
 
-The PRD Requirements table is the sole requirement-id authority. Never create a parallel requirements document or decision-numbering series. `verify-ux.sh` checks tracked contracts in CI on owned repos; `verify-plan.sh` reads private plan/PRD, is local-only, and exits 0 when absent.
+The PRD Requirements table is the sole requirement-id authority and `.claude/project/usecases.md` the sole use-case-id authority: the PRD states what the product must do, usecases.md states what users are trying to do. Never create a parallel requirements or use-cases document or decision-numbering series. `verify-ux.sh` checks tracked contracts in CI on owned repos; `verify-plan.sh` reads private plan/PRD, is local-only, and exits 0 when absent.
 
 ## Ownership: whose repo is this
 
@@ -48,7 +49,7 @@ Before writing the relevant artifact, load its canonical contract, never infer f
 Create missing scaffolds only; invent no requirements, phases or screens. Existing files are not overwritten and PRD content is not inferred.
 
 1. Resolve/report ownership before writing.
-2. Create `.claude/project/{prd.md,tech.md}`, `.claude/project/issues/`, `.claude/project/archives/`, `.claude/CHANGELOG.md`; owned only: absent root CONTRIBUTING.md/SECURITY.md. Load corresponding `references/{prd,tech,changelog,contributing,security}.md` templates when creating each. Create the ADR directory lazily with the first ADR, using `references/adr.md`, never empty.
+2. Create `.claude/project/{prd.md,tech.md,usecases.md}`, `.claude/project/issues/`, `.claude/project/archives/`, `.claude/CHANGELOG.md`; owned only: absent root CONTRIBUTING.md/SECURITY.md. Load corresponding `references/{prd,tech,usecases,changelog,contributing,security}.md` templates when creating each. Create the ADR directory lazily with the first ADR, using `references/adr.md`, never empty.
 3. Normalize bare Requirements ids to `R<n>` only with explicit agreement.
 4. Detect UI: at least one `.html`, `.templ`, `.tmpl` or `.css` outside dependencies. If present, create the resolved UX contract from `references/ux.md`, recording the surface in `ui_paths`; ask if ambiguous. Otherwise report "no UI detected".
 5. Create `.claude/plan/<slug>.md` with title and status legend, no phases. Notify mnemos as below. Stop for approval.
@@ -57,7 +58,7 @@ Done: ownership/reason stated, plan/legend and conditional UX exist, `git status
 
 ## status
 
-Read-only. Load plan-format's resolution/eligibility rules, identical to loop: explicit path, else `.claude/plan/*.md`, else `PLAN.md`; multiple private `todo` plans require asking. State resolved path. Report file-derived counts by status including backlog, first eligible `todo` in file order (all dependencies verified) named with its title, never a bare id, blocked reasons, backlog dependencies, and `must` requirements with no serving phase. No conversation-derived counts or writes.
+Read-only. Load plan-format's resolution/eligibility rules, identical to loop: explicit path, else `.claude/plan/*.md`, else `PLAN.md`; multiple private `todo` plans require asking. State resolved path. Report file-derived counts by status including backlog, first eligible `todo` in file order (all dependencies verified) named with its title, never a bare id, blocked reasons, backlog dependencies, and `must` requirements and use cases with no serving phase. No conversation-derived counts or writes.
 
 ## add
 
@@ -72,7 +73,7 @@ Load plan-format and write exactly one phase:
 
 Allocate new ids repo-wide: max+1 across `.claude/plan/*.md` and `.claude/project/archives/`, never per file. Id identifies; position ranks. Do not renumber old ids.
 
-Require closed `Scope`, decidable `Accept`, resolved `Refs` and all canonical fields, no placeholders. Missing PRD requirement: propose an `R<n>` row and ask, never add silently. This verb also records loop discoveries outside its scope.
+Require closed `Scope`, decidable `Accept`, resolved `Refs` and all canonical fields, no placeholders. Missing PRD requirement: propose an `R<n>` row and ask, never add silently. A goal no use case covers: propose a `UC-<n>` row and ask, never add silently. Challenge the intent through grill-me (below) before proposing either. This verb also records loop discoveries outside its scope.
 
 - Default validation: run acceptance once and quote output. Require a usable exit verdict, not command-not-found. It must fail on the current tree; a pass means it decides nothing yet, so rewrite it. Green is legal only for refactoring, and then say so in the phase.
 - Prove it decides in both directions before writing the phase. It can pass: it never forbids what it requires elsewhere (a test name, pre-migration seed data, the correct value). Each condition can fail: show every conjunct red on its own, and that a matcher hits only the text under test, not a request body or a fixture that already holds it. No syntax hides a failure: conditions join with `&&`, never `;`, and no `!` negates a command that exits non-zero on the very defect it looks for (`! awk '...{exit 1}'`).
@@ -80,6 +81,16 @@ Require closed `Scope`, decidable `Accept`, resolved `Refs` and all canonical fi
 - Bugfix validation instead: non-empty `Repro`, test file in scope, `Accept` naming a test not yet doing its job. Establish and state which case: absent test (search returns none), or existing test passing despite the bug (wrong path). The implementation loop must later prove a real assertion failure.
 
 Done: one phase affected, collision-free id, no placeholders, refs resolve, type-appropriate validation output quoted.
+
+## grill-me: challenging intent
+
+An integrated mode of this skill, not a separate command. Before freezing any intent (proposing a `UC-<n>` row, an `R<n>` row or a phase), challenge it with targeted questions, one at a time, depth matching the answers:
+
+- Who is the persona, and what triggers the journey?
+- What hurts today, and what does the current workaround cost?
+- What result does the user expect, and what proves the need is real?
+
+Stop when the remaining gaps are explicit assumptions; write only what survived the challenge. An obvious, already-evidenced intent takes zero questions, exactly like `rule`. A standalone `grill-me` command is deliberately deferred (see the Deferred section of `references/usecases.md`).
 
 ## rule
 
@@ -97,7 +108,7 @@ Short session, one outcome-changing question at a time, depth matching input. In
 | tech.md | reversible technical convention, no notable trade-off |
 | CONTEXT.md | domain term, not constraint |
 
-Server-side sorting/pagination is technical or architectural; client-side reordering is UX. Ask if permanence/trade-off is unclear (e.g. cursor pagination as durable decision versus house style). Domain terms require `grill-me` and the loaded CONTEXT format.
+Server-side sorting/pagination is technical or architectural; client-side reordering is UX. Ask if permanence/trade-off is unclear (e.g. cursor pagination as durable decision versus house style). Domain terms require the grill-me mode above and the loaded CONTEXT format.
 
 ### rule in bulk: `--from`
 
@@ -134,8 +145,8 @@ Diagnosis only; no repairs or writes. Run `references/verify-plan.sh` and `refer
 | Result | Cases |
 |---|---|
 | Blocking, mechanically decidable | unresolvable refs; deprecated/superseded ADR ref; missing UX ref on UI phase; missing screen/block contract row or missing corresponding file; literal UX value; dependency cycle/nonexistent dependency; invalid status |
-| Warning only | `Refs: none`; unserved `must`; todo depending on backlog; stale `ui_path`; duplicate id across plans/archives (new-id enforcement is in add, never renumber grandfathered ids) |
-| Judgment warning, prefix `UNVERIFIED:` | scope contradicting accepted ADR; screens sharing dominant action; tension stated as feature rather than relief; fully verified requirement with unmeasured success criteria |
+| Warning only | `Refs: none`; unserved `must` requirement or `must` use case; todo depending on backlog; stale `ui_path`; duplicate id across plans/archives (new-id enforcement is in add, never renumber grandfathered ids) |
+| Judgment warning, prefix `UNVERIFIED:` | scope contradicting accepted ADR; screens sharing dominant action; tension stated as feature rather than relief; fully verified requirement with unmeasured success criteria; phase carrying no `UC`/`ADR`/`GH` ref (serves no identified use case, cross-cutting requirement?) |
 
 Done: both script outputs quoted, all judgments labelled, no files modified. Repair belongs to `add`, `rule` or manual edits.
 

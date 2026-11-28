@@ -9,7 +9,7 @@ disable-model-invocation: true
 
 | Verb | Does |
 |---|---|
-| `init` | Creates the scaffold (PRD, tech notes, UX contract, empty plan), normalizes requirement ids, notifies mnemos. Invents nothing. |
+| `init` | Creates the scaffold (PRD, use cases, tech notes, UX contract, empty plan), normalizes requirement ids, notifies mnemos. Invents nothing. |
 | `status` | Read only. Phase counts, the phase the loop would take next, blocked phases, uncovered requirements. |
 | `add "<goal>"` | Adds one phase. `--urgent` inserts before the first `todo`, `--backlog` parks it, `--promote <id>` does the reverse. |
 | `rule "<rule>"` | Short session: detects conflicts, lifts ambiguity, routes to `docs/ux.md`, an ADR, `tech.md` or `CONTEXT.md`, dates the line, computes the conformance debt. |
@@ -64,4 +64,4 @@ Asks only if it conflicts with an existing rule or if the wording is ambiguous, 
 Refuses while phases remain open, listing them. Once all are `verified`, writes the summary, archives the plan under `.claude/project/archives/`, and names the backlog phases that die with it.
 
 `/10x:plan check`
-Runs both verifiers, reports unresolvable references, dependency cycles, UI phases with no `UX:` ref, and uncovered `must` requirements.
+Runs both verifiers, reports unresolvable references, dependency cycles, UI phases with no `UX:` ref, and uncovered `must` requirements and use cases.
