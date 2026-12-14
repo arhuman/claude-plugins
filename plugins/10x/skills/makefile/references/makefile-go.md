@@ -31,10 +31,10 @@ COVER_MIN  ?= 80
 LINE_LIMIT ?= 500
 
 # Pinned tool versions: must match ../../_shared/references/versions.md
-GOLANGCI_VERSION    ?= v2.14.0
-GOVULNCHECK_VERSION ?= v1.7.0
-SEMGREP_VERSION     ?= 1.181.0
-ZIZMOR_VERSION      ?= 1.31.1
+GOLANGCI_VERSION    ?= v2.16.0
+GOVULNCHECK_VERSION ?= v1.11.0
+SEMGREP_VERSION     ?= 1.189.0
+ZIZMOR_VERSION      ?= 1.33.1
 
 # VERSION_PKG declares Version/GitCommit/BuildDate (main or internal/version).
 VERSION_PKG ?= main
@@ -51,7 +51,7 @@ LDFLAGS := -s -w \
 Replace `progname` and entry point with project names. Load `version-go.md` for matching variables and go-install fallback; `git describe` already keeps `v` (goreleaser needs explicit prefix). Merge into `.PHONY`:
 
 ```makefile
-.PHONY: audit build checklen ci clean cover doc fulltest release run test tidy tools
+.PHONY: audit build checklen ci clean cover doc fulltest release run test tidy tools tools-update
 ```
 
 ## Targets
@@ -130,6 +130,10 @@ tools:
 	@go install golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION)
 	@pip install --quiet semgrep==$(SEMGREP_VERSION) zizmor==$(ZIZMOR_VERSION)
 	@echo "Tools installed in $(shell go env GOBIN || go env GOPATH)/bin"
+
+## tools-update: bump pinned tool versions to their latest release (CHECK=1 only reports)
+tools-update:
+	@./scripts/tools-update.sh
 ```
 
 ## Release automation
@@ -142,7 +146,9 @@ cp release.sh scripts/release.sh   # from this skill's references/
 chmod +x scripts/release.sh
 ```
 
-Contract: derive editable version from commits since last `v*` (feat minor, fix/other patch, breaking major capped to minor on 0.x); run `make ci`; promote `[Unreleased]` to dated CHANGELOG heading; commit/tag/push. The tag triggers release.yml/goreleaser. `release.script` in `standard.yml` checks script + wiring.
+Copy adjacent `tools-update.sh` the same way. `make tools-update` resolves each `*_VERSION` pin it knows (Go module proxy, PyPI) to the latest release and rewrites the Makefile line and the same pin in `.github/workflows`, keeping them equal as `makefile.tool_version_pinned` requires; `CHECK=1` only reports. Pins with no known source are listed for a manual bump. Then `make audit` reinstalls the moved tools and proves the new versions pass.
+
+Release contract: derive editable version from commits since last `v*` (feat minor, fix/other patch, breaking major capped to minor on 0.x); run `make ci`; promote `[Unreleased]` to dated CHANGELOG heading; commit/tag/push. The tag triggers release.yml/goreleaser. `release.script` in `standard.yml` checks script + wiring.
 
 ## Coverage gate is a ratchet
 
