@@ -11,3 +11,6 @@ plugins/10x/evals/results/
 .env.*
 !.env.example
 .playwright-mcp/
+
+# Built by `go build` in the seo skill; the skill builds it on demand.
+plugins/10x/skills/seo/scripts/seo-audit/seo-audit
