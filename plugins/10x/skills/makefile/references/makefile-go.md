@@ -64,7 +64,8 @@ audit: cover
 	go mod verify
 	golangci-lint run ./...
 	govulncheck ./...
-	semgrep --config .semgrep --error --metrics=off --quiet .
+	semgrep --config .semgrep --exclude .semgrep --error --metrics=off --quiet .
+	git ls-files -z -- '*_test.go' ':!.semgrep' | xargs -0 -r semgrep --config .semgrep/go-tests.yml --error --metrics=off --quiet
 	zizmor --offline --quiet --min-severity medium .github/workflows
 
 ## build: build the static Go binary with version metadata

@@ -40,7 +40,7 @@ CI must call the same Makefile targets as local development. Add workflows when 
 
 - `actionlint` clean; skip only if unavailable and report it.
 - Verify CI invokes build/test/audit, has `contents: read` and no write grants; CI/Makefile have one golangci-lint pin.
-- No `uses:` outside 40-hex SHA form (`ci.action_pinned`); every build-tag variant tested and linted; `make audit` runs semgrep (pack `../_shared/references/semgrep/go-robustness.yml` copied to `.semgrep/`) and zizmor.
+- No `uses:` outside 40-hex SHA form (`ci.action_pinned`); every build-tag variant tested and linted; `make audit` runs semgrep (packs `../_shared/references/semgrep/go-robustness.yml` and `go-tests.yml`, fixtures included, copied to `.semgrep/`) and zizmor.
 - `.github/dependabot.yml` covers both ecosystems.
 - Release in scope: full-history checkout and `goreleaser check` pass (report missing tool).
 - `grep -nE 'PROJECT|USER/|delete this' .goreleaser.yaml .github/workflows/*.yml` is empty after copying templates.

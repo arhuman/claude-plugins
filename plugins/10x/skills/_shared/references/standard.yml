@@ -182,7 +182,7 @@ checks:
     applies_to: [go]
     severity: P1
     probe: 'ls .semgrep/*.y*ml >/dev/null 2>&1 && grep -qsE "semgrep .*--error" Makefile'
-    expected: "The 10x Go robustness pack (_shared/references/semgrep/) is copied to .semgrep/ and `make audit` runs semgrep with --error. A rule hit is fixed or silenced with `// nosemgrep: <id>` and a reason."
+    expected: "The 10x Go semgrep packs (_shared/references/semgrep/: go-robustness.yml, go-tests.yml) are copied to .semgrep/ and `make audit` runs semgrep with --error on the code and on the *_test.go files. A rule hit is fixed or silenced with `// nosemgrep: <id>` and a reason."
     remediation: {skill: makefile, ref: makefile-go.md}
 
   - id: ci.package_coverage

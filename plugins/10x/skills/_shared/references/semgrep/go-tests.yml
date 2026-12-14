@@ -1,0 +1,223 @@
+# 10x Go test-hygiene pack (semgrep), shipped beside go-robustness.yml and
+# copied with it to .semgrep/: tests that cannot fail, fixed sleeps standing in
+# for synchronization, receives that can hang, transactions left open, parallel
+# tests that swap process-wide state, git commits that run the developer's
+# hooks. Every rule is limited to *_test.go, and semgrep skips test files when it
+# scans a directory, so `make audit` passes them explicitly:
+#   git ls-files -z -- '*_test.go' ':!.semgrep' | xargs -0 -r semgrep --config .semgrep/go-tests.yml --error --metrics=off --quiet
+# Fixtures: go-tests_test.go, run with
+#   semgrep --test --config .semgrep/go-tests.yml .semgrep/go-tests_test.go
+# A hit is a lead; silence a justified line with `// nosemgrep: <rule id>` and a
+# one-line reason.
+rules:
+  - id: go.test-no-assertion
+    languages: [go]
+    paths:
+      include: ["*_test.go"]
+    severity: WARNING
+    message: >-
+      Test function that never fails: no t.Error, t.Fatal or t.Fail, no subtest,
+      and no helper receiving t. It passes whatever the code does.
+    metadata:
+      root_cause: RC14-test-hygiene
+    patterns:
+      - pattern: |
+          func $TEST($T *testing.T) { ... }
+      - metavariable-regex:
+          metavariable: $TEST
+          regex: ^Test
+      # A failing call anywhere in the body, nested blocks included. A
+      # statement pattern on $T.$M would also accept t.Parallel().
+      - pattern-not-regex: '\.(Errorf?|Fatalf?|Fail|FailNow|Run)\('
+      - pattern-not: |
+          func $TEST($T *testing.T) {
+            ...
+            $HELPER(..., $T, ...)
+            ...
+          }
+      - pattern-not: |
+          func $TEST($T *testing.T) {
+            ...
+            $PKG.$HELPER(..., $T, ...)
+            ...
+          }
+
+  - id: go.test-sleep-as-sync
+    languages: [go]
+    paths:
+      include: ["*_test.go"]
+    severity: WARNING
+    message: >-
+      Fixed sleep used to wait for another goroutine, a server or a timer: too
+      short on a loaded CI runner (flaky), too long everywhere else. Wait on the
+      condition itself (a channel, a WaitGroup, a bounded poll).
+    metadata:
+      root_cause: RC14-test-hygiene
+    patterns:
+      - pattern: time.Sleep($D)
+      # Inside a loop it is a poll interval; inside a handler or a goroutine it
+      # simulates latency, not synchronization.
+      - pattern-not-inside: |
+          for ... { ... }
+      - pattern-not-inside: |
+          func($W http.ResponseWriter, $R *http.Request) { ... }
+      - pattern-not-inside: |
+          go func(...) { ... }(...)
+
+  - id: go.test-tx-no-rollback
+    languages: [go]
+    paths:
+      include: ["*_test.go"]
+    severity: WARNING
+    message: >-
+      Transaction begun in a test with no deferred Rollback or t.Cleanup: a
+      failing assertion stops the test with the transaction open, its rows
+      locked and its connection held, so later tests block or see its writes.
+    metadata:
+      root_cause: RC14-test-hygiene
+    patterns:
+      - pattern-either:
+          - pattern: $TX, $ERR := $DB.$BEGIN(...)
+          - pattern: $TX, $ERR = $DB.$BEGIN(...)
+          - patterns:
+              - pattern: $TX := $DB.$BEGIN(...)
+              - pattern-not: $A, $B := $DB.$BEGIN(...)
+      - metavariable-regex:
+          metavariable: $BEGIN
+          regex: ^(Begin|BeginTx|Beginx|BeginTxx|MustBegin|MustBeginTx)$
+      - pattern-not-inside: |
+          $TX, $ERR := $DB.$BEGIN(...)
+          ...
+          defer $TX.Rollback(...)
+      - pattern-not-inside: |
+          $TX := $DB.$BEGIN(...)
+          ...
+          defer $TX.Rollback(...)
+      - pattern-not-inside: |
+          $TX, $ERR := $DB.$BEGIN(...)
+          ...
+          $T.Cleanup(...)
+      - pattern-not-inside: |
+          $TX := $DB.$BEGIN(...)
+          ...
+          $T.Cleanup(...)
+      - pattern-not-inside: |
+          func $F(...) $RET {
+            ...
+            defer func() {
+              ...
+              $TX.Rollback(...)
+              ...
+            }()
+            ...
+          }
+      # A helper that returns the transaction leaves cleanup to its caller.
+      - pattern-not-inside: |
+          func $F(...) $RET {
+            ...
+            return $TX, ...
+          }
+      - pattern-not-inside: |
+          func $F(...) $RET {
+            ...
+            return $TX
+          }
+
+  - id: go.test-parallel-global-swap
+    languages: [go]
+    paths:
+      include: ["*_test.go"]
+    severity: WARNING
+    message: >-
+      Parallel test that changes process-wide state (a package variable swapped
+      and restored, an environment variable, the working directory): tests
+      running alongside see the swapped value and fail at random. Drop
+      t.Parallel, use t.Setenv or t.Chdir (which refuse parallel tests), or
+      inject the dependency.
+    metadata:
+      root_cause: RC14-test-hygiene
+    patterns:
+      - pattern-either:
+          - pattern: os.Setenv(...)
+          - pattern: os.Unsetenv(...)
+          - pattern: os.Chdir(...)
+          - pattern: |
+              $OLD := $G
+              ...
+              $G = $NEW
+      - pattern-either:
+          - pattern-inside: |
+              func $F($T *testing.T) {
+                ...
+                $T.Parallel()
+                ...
+              }
+          - pattern-inside: |
+              func($T *testing.T) {
+                ...
+                $T.Parallel()
+                ...
+              }
+
+  - id: go.test-bare-receive
+    languages: [go]
+    paths:
+      include: ["*_test.go"]
+    severity: WARNING
+    message: >-
+      Channel receive with no timeout in a test: if the value never comes, the
+      test hangs until go test kills the whole binary after 10 minutes, with no
+      hint of which test hung. Receive in a select with a time.After or
+      context deadline case.
+    metadata:
+      root_cause: RC14-test-hygiene
+    patterns:
+      - pattern: <-$CH
+      # A receive that is a select case already has an alternative.
+      - pattern-not-inside: |
+          select {
+          case <-$CH:
+            ...
+          }
+      - pattern-not-inside: |
+          select {
+          case $V := <-$CH:
+            ...
+          }
+      - pattern-not-inside: |
+          select {
+          case $V, $OK := <-$CH:
+            ...
+          }
+      - pattern-not-inside: |
+          for ... := range $CH { ... }
+      # Not blocking the test goroutine itself.
+      - pattern-not-inside: |
+          go func(...) { ... }(...)
+      # Already a timer, or a wait that is itself bounded.
+      - pattern-not: <-time.After(...)
+      - pattern-not: <-time.Tick(...)
+      - pattern-not: <-$TIMER.C
+
+  - id: go.test-git-commit-no-verify
+    languages: [go]
+    paths:
+      include: ["*_test.go"]
+    severity: WARNING
+    message: >-
+      git commit in a test without --no-verify: the developer's own hooks
+      (commitlint, pre-commit) run inside the test and fail it on their machine
+      only. Pass --no-verify, or -c core.hooksPath=/dev/null.
+    metadata:
+      root_cause: RC14-test-hygiene
+    patterns:
+      - pattern-either:
+          - pattern: $F(..., "git", ..., "commit", ...)
+          - patterns:
+              - pattern: $F(..., "commit", ...)
+              - metavariable-regex:
+                  metavariable: $F
+                  regex: (?i)^.*git
+      - pattern-not: $F(..., "--no-verify", ...)
+      - pattern-not: $F(..., "-n", ...)
+      - pattern-not: $F(..., "=~/core\.hooksPath/", ...)

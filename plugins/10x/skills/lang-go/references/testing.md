@@ -12,6 +12,7 @@
 - Mocking with Interfaces
 - Benchmarking
 - Fuzzing (Go 1.18+)
+- Test Hygiene
 - Race Detector
 - Coverage
 - Golden Files
@@ -69,6 +70,10 @@ Exclude fixture setup with `b.ResetTimer()`, report allocations with `b.ReportAl
 ## Fuzzing (Go 1.18+)
 
 Seed representative and empty inputs with `f.Add`, then `f.Fuzz`. Invalid inputs may return normally; successful parsing must satisfy properties such as format/parse round-trip equality. Run `go test -fuzz=FuzzParseQuery -fuzztime=30s` for the target.
+
+## Test Hygiene
+
+Wait on a condition, never a fixed `time.Sleep`; receive in a `select` with a timeout; every `Test` can fail; roll a test transaction back by `defer` or `t.Cleanup`; a parallel test never swaps package variables, environment or working directory; `git commit` passes `--no-verify`. Checked by the [go-tests](../../_shared/references/semgrep/go-tests.yml) semgrep pack.
 
 ## Race Detector
 

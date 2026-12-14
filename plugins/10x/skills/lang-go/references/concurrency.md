@@ -1,5 +1,20 @@
 # Concurrency Patterns
 
+## Contents
+
+- Context Propagation (Mandatory)
+- Goroutine Lifecycle Management
+- Bounded Goroutines with errgroup (preferred)
+- Worker Pool
+- Channel Patterns
+- Select Patterns
+- sync.Map, Atomic, and Singleflight
+- sync Primitives
+- Rate Limiting
+- Semaphore
+- Generic Channel Helpers
+- Quick Reference
+
 ## Context Propagation (Mandatory)
 
 Every repository method, blocking/I/O function and long-running operation accepts `context.Context` first. Propagate it through handler, service and repository for cancellation, deadlines and request values; never ignore cancellation. Defer cancel functions for contexts you create. GORM binding is owned by [errors](errors.md#repository-context-pattern-gorm).
@@ -55,6 +70,26 @@ Set deadlines at call sites with `context.WithTimeout` and `defer cancel`; do no
 ### Graceful Shutdown
 
 Select on work/ticker, explicit shutdown signal and `ctx.Done()`. Stop tickers with defer; close shutdown channels once.
+
+`ListenAndServe` returns `http.ErrServerClosed` as soon as `Shutdown` starts: wait for the `Shutdown` result before exiting. `Shutdown` with a deadline first, then close what handlers use (queues, writers, pools); track and drain handler-started background work.
+
+```go
+done := make(chan error, 1)
+go func() {
+    <-ctx.Done()
+    sctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+    defer cancel()
+    done <- srv.Shutdown(sctx)
+}()
+if err := srv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
+    return err
+}
+return <-done
+```
+
+### Channel Ownership
+
+Only the sole sender closes a channel; shared by several workers, it closes via `sync.Once` or the goroutine that waits for them. When the receiver can leave early (timeout, first result wins, client gone), send in a `select` with `ctx.Done()` or into a buffer sized for every send.
 
 ## sync.Map, Atomic, and Singleflight
 

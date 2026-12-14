@@ -1,8 +1,13 @@
 # 10x Go robustness pack (semgrep). Copy to .semgrep/ in the target repo; the
 # Makefile `audit` target runs it with --error. Rules: transaction without a
 # deferred Rollback, bufio.Scanner without Err(), query in a loop, unbounded
-# io.ReadAll on a body. Fixtures: go-robustness.go, run with
-#   semgrep --test .semgrep
+# io.ReadAll, LimitReader truncation, pool writes outside a transaction, fixed
+# temp file names, outbound client and server timeouts, retries without bound or
+# backoff, shutdown missing or not awaited, goroutine sends that can block,
+# dropped caller contexts, error text sent to clients, regexps compiled per call,
+# request bodies without MaxBytesReader, cookies without Secure. Test-file rules
+# live in go-tests.yml. Fixtures: go-robustness.go, run with
+#   semgrep --test --config .semgrep/go-robustness.yml .semgrep/go-robustness.go
 # A hit is a lead the shape suggests; when the guarantee lives elsewhere, silence
 # that line with `// nosemgrep: <rule id>` and a one-line reason.
 rules:
@@ -138,4 +143,497 @@ rules:
           ...
       - pattern-not-inside: |
           $B := http.MaxBytesReader(...)
+          ...
+
+  - id: go.http-client-no-timeout
+    languages: [go]
+    severity: WARNING
+    message: >-
+      http.Client built without Timeout: a peer that stops answering holds the
+      caller forever unless every request carries a context deadline.
+    metadata:
+      root_cause: RC15-context-deadline
+    patterns:
+      - pattern: "http.Client{...}"
+      - pattern-not: "http.Client{..., Timeout: $T, ...}"
+
+  - id: go.retry-unbounded
+    languages: [go]
+    severity: WARNING
+    message: >-
+      Retry loop with no attempt cap and no cancellation: a permanent failure
+      loops forever. Bound the attempts or select on ctx.Done().
+    metadata:
+      root_cause: RC29-retry-unbounded
+    patterns:
+      - pattern: |
+          for {
+            ...
+            if $ERR != nil {
+              ...
+              time.Sleep($D)
+              ...
+            }
+            ...
+          }
+      # A Done() or Err() anywhere in the loop, select cases included, is a
+      # cancellation path; a statement pattern misses the select case.
+      - pattern-not-regex: '\.(Done|Err)\(\)'
+
+  - id: go.retry-fixed-delay
+    languages: [go]
+    severity: WARNING
+    message: >-
+      Counted retry loop sleeping a delay that ignores the attempt number: no
+      backoff, no jitter, so every client retries in lockstep against a peer
+      that is already failing.
+    metadata:
+      root_cause: RC29-retry-unbounded
+    patterns:
+      - pattern-either:
+          - pattern: |
+              for $I := $START; $COND; $POST {
+                ...
+                time.Sleep($D)
+                ...
+              }
+          - pattern: |
+              for $I := range $N {
+                ...
+                time.Sleep($D)
+                ...
+              }
+      - metavariable-pattern:
+          metavariable: $D
+          patterns:
+            - pattern-not: <... $I ...>
+            - pattern-not: <... rand.$F(...) ...>
+      - focus-metavariable: $D
+
+  - id: go.listen-without-shutdown
+    languages: [go]
+    severity: WARNING
+    message: >-
+      Server started with no Shutdown in the same function: SIGTERM drops
+      in-flight requests. Keep the *http.Server and call Shutdown on signal.
+    metadata:
+      root_cause: RC12-hardening-presence
+    pattern-either:
+      - pattern: http.ListenAndServe(...)
+      - pattern: http.ListenAndServeTLS(...)
+      - patterns:
+          - pattern-either:
+              - pattern: $S.ListenAndServe()
+              - pattern: $S.ListenAndServeTLS(...)
+          # Shutdown anywhere in the function, its result sent or checked too.
+          - pattern-not-inside: |
+              func $F(...) $RET {
+                ...
+                <... $S.Shutdown(...) ...>
+              }
+          - pattern-not-inside: |
+              func $F(...) {
+                ...
+                <... $S.Shutdown(...) ...>
+              }
+          - pattern-not-inside: |
+              func ($RETCV $T) $F(...) $R {
+                ...
+                <... $S.Shutdown(...) ...>
+              }
+          - pattern-not-inside: |
+              func ($RETCV $T) $F(...) {
+                ...
+                <... $S.Shutdown(...) ...>
+              }
+
+  - id: go.err-to-client
+    languages: [go]
+    severity: WARNING
+    message: >-
+      Error text sent to the client: it can reveal SQL, paths, hosts or library
+      internals. Log the error and answer with a fixed public message.
+    metadata:
+      root_cause: RC16-error-leak-to-client
+    patterns:
+      - pattern-either:
+          - pattern: http.Error($W, <... $E.Error() ...>, ...)
+          - pattern: status.Error($CODE, <... $E.Error() ...>)
+          # The receiver name stands for the request context or the writer:
+          # zap.String and strings.Builder.WriteString take the same shape.
+          - patterns:
+              - pattern: $C.$SEND(..., <... $E.Error() ...>, ...)
+              - metavariable-regex:
+                  metavariable: $SEND
+                  regex: ^(JSON|IndentedJSON|PureJSON|AbortWithStatusJSON|String|XML|YAML|HTML|SendString|Send|Write|WriteString)$
+              - metavariable-regex:
+                  metavariable: $C
+                  regex: ^(c|w|rw|res|resp|ctx|writer)$
+          # Formatted errors: no type information, so the argument has to be
+          # named like an error.
+          - patterns:
+              - pattern-either:
+                  - pattern: http.Error($W, <... fmt.$SPRINT(..., $ERR, ...) ...>, ...)
+                  - pattern: status.Errorf($CODE, ..., $ERR, ...)
+                  - patterns:
+                      - pattern: $C.$SEND(..., <... fmt.$SPRINT(..., $ERR, ...) ...>, ...)
+                      - metavariable-regex:
+                          metavariable: $SEND
+                          regex: ^(JSON|IndentedJSON|PureJSON|AbortWithStatusJSON|String|XML|YAML|HTML|SendString|Send|Write|WriteString)$
+                      - metavariable-regex:
+                          metavariable: $C
+                          regex: ^(c|w|rw|res|resp|ctx|writer)$
+                  - patterns:
+                      - pattern: fmt.$FPRINT($W, ..., $ERR, ...)
+                      - metavariable-regex:
+                          metavariable: $FPRINT
+                          regex: ^Fprint(f|ln)?$
+                      - metavariable-regex:
+                          metavariable: $W
+                          regex: ^(w|rw|res|resp|writer)$
+              - metavariable-regex:
+                  metavariable: $ERR
+                  regex: ^(err|e|\w+Err)$
+
+  - id: go.context-background-with-ctx
+    languages: [go]
+    severity: WARNING
+    message: >-
+      context.Background() or context.TODO() while the caller's context is in
+      scope: the call ignores the caller's cancellation and deadline, so a
+      dropped request keeps working. Pass the context in scope, or
+      context.WithoutCancel(ctx) when the work must outlive it.
+    metadata:
+      root_cause: RC15-context-deadline
+    patterns:
+      - pattern-either:
+          - pattern: context.Background()
+          - pattern: context.TODO()
+      - pattern-either:
+          - pattern-inside: |
+              func $F(..., $CTX context.Context, ...) $RET { ... }
+          - pattern-inside: |
+              func $F(..., $CTX context.Context, ...) { ... }
+          - pattern-inside: |
+              func ($RCV $T) $F(..., $CTX context.Context, ...) $RET { ... }
+          - pattern-inside: |
+              func ($RCV $T) $F(..., $CTX context.Context, ...) { ... }
+          - pattern-inside: |
+              func $F(..., $REQ *http.Request, ...) { ... }
+          - pattern-inside: |
+              func ($RCV $T) $F(..., $REQ *http.Request, ...) { ... }
+          - pattern-inside: |
+              func $F(..., $C *gin.Context, ...) { ... }
+          - pattern-inside: |
+              func ($RCV $T) $F(..., $C *gin.Context, ...) { ... }
+      # Shutdown after the caller's context ended needs a fresh one.
+      - pattern-not-inside: |
+          <-$X.Done()
+          ...
+      - pattern-not-inside: |
+          select {
+          case <-$X.Done():
+            ...
+          }
+      # A goroutine detached on purpose; the reviewer judges whether it should be.
+      - pattern-not-inside: |
+          go func(...) { ... }(...)
+
+  - id: go.regexp-in-func
+    languages: [go]
+    severity: WARNING
+    message: >-
+      regexp compiled from a constant pattern inside a function: it is
+      recompiled on every call. Hoist it to a package-level var.
+    metadata:
+      root_cause: RC17-regexp-in-func
+    patterns:
+      - pattern-either:
+          - pattern: regexp.MustCompile("...")
+          - pattern: regexp.Compile("...")
+          - pattern: regexp.MustCompilePOSIX("...")
+      - pattern-either:
+          - pattern-inside: |
+              func $F(...) $RET { ... }
+          - pattern-inside: |
+              func $F(...) { ... }
+          - pattern-inside: |
+              func ($RCV $T) $F(...) $RET { ... }
+          - pattern-inside: |
+              func ($RCV $T) $F(...) { ... }
+      - pattern-not-inside: |
+          func init() { ... }
+      # Compiled once already.
+      - pattern-not-inside: $ONCE.Do(func() { ... })
+      - pattern-not-inside: sync.OnceValue(...)
+
+  - id: go.server-timeouts
+    languages: [go]
+    severity: WARNING
+    message: >-
+      http.Server without read timeouts: a client that sends headers or a body
+      one byte at a time holds a connection and a goroutine forever (slowloris).
+      Set ReadHeaderTimeout, and ReadTimeout, WriteTimeout and IdleTimeout
+      unless a handler streams.
+    metadata:
+      root_cause: RC12-hardening-presence
+    patterns:
+      - pattern-either:
+          - pattern: http.Server{...}
+      - pattern-not: "http.Server{..., ReadTimeout: $T, ...}"
+      # ReadHeaderTimeout alone bounds the headers, not the body or idle
+      # keep-alive connections, so it still needs one of the others.
+      - pattern-not: "http.Server{..., ReadHeaderTimeout: $H, ..., WriteTimeout: $W, ...}"
+      - pattern-not: "http.Server{..., WriteTimeout: $W, ..., ReadHeaderTimeout: $H, ...}"
+      - pattern-not: "http.Server{..., ReadHeaderTimeout: $H, ..., IdleTimeout: $I, ...}"
+      - pattern-not: "http.Server{..., IdleTimeout: $I, ..., ReadHeaderTimeout: $H, ...}"
+
+  - id: go.body-without-maxbytesreader
+    languages: [go]
+    severity: WARNING
+    message: >-
+      Request body decoded or parsed with no http.MaxBytesReader: a client
+      posts an arbitrarily large body and the handler reads it all. Wrap
+      r.Body with http.MaxBytesReader first, here or in a middleware.
+    metadata:
+      root_cause: RC12-hardening-presence
+    patterns:
+      - pattern-either:
+          # net/http: $R must be the handler's *http.Request, not a client
+          # response that happens to be called r.
+          - patterns:
+              - pattern-either:
+                  - pattern: json.NewDecoder($R.Body)
+                  - pattern: $R.ParseMultipartForm(...)
+                  - pattern: $R.FormFile(...)
+              - pattern-either:
+                  - pattern-inside: |
+                      func $F(..., $R *http.Request, ...) { ... }
+                  - pattern-inside: |
+                      func ($RCV $T) $F(..., $R *http.Request, ...) { ... }
+                  - pattern-inside: |
+                      func(..., $R *http.Request, ...) { ... }
+          - patterns:
+              - pattern-either:
+                  - pattern: json.NewDecoder($C.Request.Body)
+                  - patterns:
+                      - pattern: $C.$BIND(...)
+                      - metavariable-regex:
+                          metavariable: $BIND
+                          regex: ^(ShouldBind|ShouldBindJSON|Bind|BindJSON|FormFile|MultipartForm)$
+              - pattern-either:
+                  - pattern-inside: |
+                      func $F(..., $C *gin.Context, ...) { ... }
+                  - pattern-inside: |
+                      func ($RCV $T) $F(..., $C *gin.Context, ...) { ... }
+                  - pattern-inside: |
+                      func(..., $C *gin.Context, ...) { ... }
+      # A limit applied earlier in the function. One applied by a middleware
+      # or a proxy is invisible here: confirm before reporting.
+      - pattern-not-inside: |
+          $B = http.MaxBytesReader(...)
+          ...
+      - pattern-not-inside: |
+          $B := http.MaxBytesReader(...)
+          ...
+      - pattern-not-inside: |
+          $F(..., http.MaxBytesReader(...), ...)
+          ...
+
+  - id: go.cookie-not-secure
+    languages: [go]
+    severity: WARNING
+    message: >-
+      Cookie sent without Secure, or with Secure taken from r.TLS (always nil
+      behind a TLS-terminating proxy): browsers send it over plain HTTP, where
+      anyone on the path reads the session. Set Secure: true outside local
+      development.
+    metadata:
+      root_cause: RC12-hardening-presence
+    pattern-either:
+      - patterns:
+          - pattern: http.Cookie{...}
+          - pattern-not: "http.Cookie{..., Secure: $S, ...}"
+          # Deleting a cookie carries no value worth protecting.
+          - pattern-not: "http.Cookie{..., MaxAge: -1, ...}"
+      - pattern: "http.Cookie{..., Secure: false, ...}"
+      - pattern: "http.Cookie{..., Secure: $R.TLS != nil, ...}"
+      # gin: SetCookie(name, value, maxAge, path, domain, secure, httpOnly)
+      - patterns:
+          - pattern: $C.SetCookie($N, $V, $AGE, $PATH, $DOMAIN, false, $HTTPONLY)
+          - metavariable-pattern:
+              metavariable: $AGE
+              patterns:
+                - pattern-not: "-1"
+
+  - id: go.multi-write-no-tx
+    languages: [go]
+    severity: WARNING
+    message: >-
+      Two writes on the connection pool in one function, outside a transaction:
+      a failure or a crash between them keeps the first and loses the second (a
+      delete-then-insert replace leaves the set empty). Run both in one BeginTx
+      with a deferred Rollback, or make it one statement.
+    metadata:
+      root_cause: L-data-integrity
+    patterns:
+      - pattern: |
+          $FIRST
+          ...
+          $SECOND
+      # Both statements in one function body, not two neighbouring functions.
+      - pattern-either:
+          - pattern-inside: |
+              func $F(...) $RET { ... }
+          - pattern-inside: |
+              func $F(...) { ... }
+          - pattern-inside: |
+              func ($RCV $T) $F(...) $RET { ... }
+          - pattern-inside: |
+              func ($RCV $T) $F(...) { ... }
+      - metavariable-pattern:
+          metavariable: $FIRST
+          patterns:
+            - pattern: $DB.$W1(...)
+            # No type information: the receiver name stands for the pool, so
+            # a *sql.Tx named tx never matches.
+            - metavariable-regex:
+                metavariable: $DB
+                regex: (?i)^(.*\.)?(db|conn|pool|pgx?pool|sqlx?|database|gormdb)$
+            - metavariable-regex:
+                metavariable: $W1
+                regex: ^(Exec|ExecContext|NamedExec|NamedExecContext|Create|Save|Delete|Update|Updates)$
+      - metavariable-pattern:
+          metavariable: $SECOND
+          patterns:
+            - pattern: $DB.$W2(...)
+            - metavariable-regex:
+                metavariable: $W2
+                regex: ^(Exec|ExecContext|NamedExec|NamedExecContext|Create|Save|Delete|Update|Updates)$
+      - focus-metavariable: $SECOND
+
+  - id: go.fixed-temp-name
+    languages: [go]
+    severity: WARNING
+    message: >-
+      Temporary file at a fixed name beside its target: two writers share it,
+      so one renames the other's half-written file into place. Create it with
+      os.CreateTemp(filepath.Dir(path), ...), Sync, Close, then os.Rename.
+    metadata:
+      root_cause: L-data-integrity
+    patterns:
+      - pattern-either:
+          - pattern: os.WriteFile($P + "$S", ...)
+          - pattern: os.Create($P + "$S")
+          - pattern: os.OpenFile($P + "$S", ...)
+      - metavariable-regex:
+          metavariable: $S
+          regex: ^"?[.~_-]?(tmp|temp|new|part|partial)"?$
+
+  - id: go.shutdown-not-awaited
+    languages: [go]
+    severity: WARNING
+    message: >-
+      Shutdown runs in a goroutine but nothing waits for it after Serve
+      returns: Serve answers http.ErrServerClosed as soon as Shutdown starts,
+      so the function returns (and main exits) before in-flight requests
+      drain. Receive the Shutdown result, or Wait, after Serve returns.
+    metadata:
+      root_cause: L-resource-lifecycle
+    patterns:
+      - pattern: $S.$SERVE(...)
+      - metavariable-regex:
+          metavariable: $SERVE
+          regex: ^(ListenAndServe|ListenAndServeTLS|Serve|ServeTLS)$
+      - pattern-inside: |
+          go func(...) {
+            ...
+            <... $S.Shutdown(...) ...>
+          }(...)
+          ...
+      # A receive or a Wait after Serve returns: the drain is awaited.
+      - pattern-not-inside: |
+            if $SE := $S.$SERVE(...); $SC { ... }
+            ...
+            <... <-$DONE ...>
+      - pattern-not-inside: |
+            if $SE := $S.$SERVE(...); $SC { ... }
+            ...
+            <... $WG.Wait() ...>
+      - pattern-not-inside: |
+            $SE := $S.$SERVE(...)
+            ...
+            <... <-$DONE ...>
+      - pattern-not-inside: |
+            $SE := $S.$SERVE(...)
+            ...
+            <... $WG.Wait() ...>
+      - pattern-not-inside: |
+            $SE = $S.$SERVE(...)
+            ...
+            <... <-$DONE ...>
+      - pattern-not-inside: |
+            $SE = $S.$SERVE(...)
+            ...
+            <... $WG.Wait() ...>
+      - pattern-not-inside: |
+            $S.$SERVE(...)
+            ...
+            <... <-$DONE ...>
+      - pattern-not-inside: |
+            $S.$SERVE(...)
+            ...
+            <... $WG.Wait() ...>
+
+  - id: go.limitreader-truncation
+    languages: [go]
+    severity: WARNING
+    message: >-
+      io.LimitReader cap with no overflow check: input past the cap is cut
+      silently and the truncated value is used as if whole (a script run, a
+      payload re-encoded, a passphrase shortened). Read limit+1 bytes and fail
+      when more than limit arrived. When an excerpt is the intent, silence the
+      line with nosemgrep and say so.
+    metadata:
+      root_cause: RC11-unbounded-read
+    patterns:
+      - pattern: io.ReadAll(io.LimitReader($R, $N))
+      - pattern-not: io.ReadAll(io.LimitReader($R, $X + 1))
+      - pattern-not-inside: |
+          $B, $E := io.ReadAll(io.LimitReader($R, $N))
+          ...
+          if <... len($B) ...> { ... }
+      - pattern-not-inside: |
+          $B, $E = io.ReadAll(io.LimitReader($R, $N))
+          ...
+          if <... len($B) ...> { ... }
+      # An error-body excerpt read under a status check is an excerpt by design.
+      - pattern-not-inside: |
+          if <... $RESP.StatusCode ...> { ... }
+
+  - id: go.goroutine-send-no-ctx
+    languages: [go]
+    severity: WARNING
+    message: >-
+      Goroutine sends on a channel outside a select: when the receiver has
+      returned (timeout, first result taken, client gone) the send blocks
+      forever and the goroutine leaks with everything it holds. Send in a
+      select with a ctx.Done() case, or buffer the channel for every send.
+    metadata:
+      root_cause: L-resource-lifecycle
+    patterns:
+      - pattern: $CH <- $V
+      - pattern-inside: |
+          go func(...) { ... }(...)
+      - pattern-not-inside: |
+          select {
+          case $CH <- $V:
+            ...
+          }
+      # Buffered in the same function: the capacity is the reviewer's call.
+      - pattern-not-inside: |
+          $CH := make(chan $T, $N)
+          ...
+      - pattern-not-inside: |
+          $CH = make(chan $T, $N)
           ...
