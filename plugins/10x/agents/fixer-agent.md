@@ -1,6 +1,6 @@
 ---
 name: fixer-agent
-description: 'Mechanical, fully-specified code changes in Go and TypeScript. Symbol renames, signature/API updates, applying a decided fix across files, boilerplate. Not for design decisions or non-trivial logic: use coder-agent.'
+description: 'Mechanical, fully-specified code changes in Go and TypeScript. Symbol renames (a function or type renamed in every file, all callers updated), signature/API updates, applying a decided fix across files, boilerplate. Not for design decisions or non-trivial logic: use coder-agent.'
 model: haiku
 effort: low
 disallowedTools: Agent
