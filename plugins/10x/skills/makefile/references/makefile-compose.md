@@ -1,14 +1,11 @@
 # Docker Compose Makefile Targets (multi-environment)
 
-Use these when the project ships a neutral base `docker-compose.yml` plus
-per-environment overlays (`docker-compose.local.yml`, `.prod.yml`, `.test.yml`)
-: the layout the `docker` skill prescribes. They replace the base skeleton's
-single-file `up`/`down` with a composed-command pattern so every target invokes
-the same `docker compose -f base -f overlay` combination and the files never
-drift from the Makefile.
-
-If the project has only one compose file, keep the base skeleton's simple
-`up`/`down` instead; do not add this complexity unprompted.
+For a neutral base `docker-compose.yml` plus per-environment overlays
+(`docker-compose.local.yml`, `.prod.yml`, `.test.yml`), the `docker` skill's
+layout. These replace the base skeleton's single-file `up`/`down`: every target
+invokes the same `docker compose -f base -f overlay` combination, so the files
+never drift from the Makefile. With one compose file, keep the simple `up`/`down`;
+do not add this unprompted.
 
 ## Contents
 
@@ -19,8 +16,8 @@ If the project has only one compose file, keep the base skeleton's simple
 
 ## Variables
 
-Build the compose command once as a variable, then layer overlays on top. This
-is the single source of truth for which files each environment merges.
+One variable per compose command, overlays layered on the base: the single
+source of truth for which files each environment merges.
 
 ```makefile
 ENV_FILE ?= .env
@@ -124,8 +121,7 @@ test-down:
 
 ## Env bootstrap
 
-Make `.env` a file target so any compose command that needs it creates it from
-the committed sample on first run, instead of failing:
+A file target creates `.env` from the committed sample on first run instead of failing:
 
 ```makefile
 ## $(ENV_FILE): create the env file from the sample if missing
@@ -133,29 +129,26 @@ $(ENV_FILE):
 	cp env.sample $(ENV_FILE)
 ```
 
-Targets that read `$(ENV_FILE)` (like `local`/`up`) declare it as a prerequisite
-so the sample is copied automatically. `env.sample` is committed; `.env` is not.
+Targets reading `$(ENV_FILE)` (like `local`/`up`) declare it as a prerequisite.
+`env.sample` is committed; `.env` is not.
 
 ## Rules
 
 - Always `docker compose` (v2), never `docker-compose` (v1).
 - Never publish ports or set `container_name` in the base file: overlays add
-  those. See the `docker` skill for the compose-file layout these targets
-  drive.
+  them (layout: `docker` skill).
 - Gate destructive targets (`clean`) on the base skeleton's `confirm` target.
-- Point the app at other services by compose service name, not host ports.
-- The published host port is an overridable `?=` variable (`API_PORT ?= 8080`,
-  `export`ed so compose interpolation resolves it), never hardcoded in the recipe,
-  and `make local` prints the URL it serves on. Enforced by the `makefile.local_run`
-  and `makefile.local_port` checks in `standard.yml`.
+- Address other services by compose service name, not host ports.
+- The published host port is an overridable, `export`ed `?=` variable
+  (`API_PORT ?= 8080`), never hardcoded; `make local` prints its URL. Checks:
+  `makefile.local_run`, `makefile.local_port` (`standard.yml`).
 - **`make up` is gated by `preflight`, never by `$(ENV_FILE)`.** `local` may
   bootstrap a template `.env`; prod must not. `preflight` hard-fails on a missing
-  `.env` or a secret/domain still at its `env.sample` default, so production
-  cannot boot on placeholder values. Guard the unsafe-by-default secrets (admin
-  password, JWT/signing secret, DB password) and, for a domain-routed stack, the
-  reverse-proxy domain (`APEX_DOMAIN`, driving the Traefik `Host()` rules). The
-  `makefile.prod_preflight` check in `standard.yml` requires the gate whenever the
-  prod overlay is a real deployment: it routes a domain OR publishes a host port
-  while injecting secret env vars (a service fronted by the host's own proxy).
-  A stack fronted by the host reverse proxy (no Traefik labels) guards its secrets
-  here and lets the proxy own the domain, so an `APEX_DOMAIN` guard is optional there.
+  `.env` or a secret/domain still at its `env.sample` default. Guard the
+  unsafe-by-default secrets (admin password, JWT/signing secret, DB password)
+  and, for a domain-routed stack, the reverse-proxy domain (`APEX_DOMAIN`, driving
+  Traefik `Host()` rules). `makefile.prod_preflight` (`standard.yml`) requires
+  the gate when the prod overlay is a real deployment: it routes a domain OR
+  publishes a host port while injecting secret env vars (fronted by the host's
+  own proxy). Such a host-proxy stack (no Traefik labels) guards its secrets and
+  lets the proxy own the domain, so its `APEX_DOMAIN` guard is optional.

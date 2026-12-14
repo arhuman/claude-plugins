@@ -1,8 +1,6 @@
 # UX contract format (v1)
 
-The authoritative shape of `docs/ux.md`. Consumed by `steering` (which writes
-and audits it) and `design-system` (which requires a screen table and a
-component registry without ever saying where they live).
+Authoritative shape of `docs/ux.md`, written and audited by `steering`; `design-system` requires its screen table and component registry but never says where.
 
 ## Contents
 
@@ -17,31 +15,13 @@ component registry without ever saying where they live).
 
 ## Why the file exists
 
-`design-system` defends the CSS layer with machinery: twelve audits, a
-token contract, numeric ratchets. A feature physically cannot introduce a new
-colour or spacing rhythm without touching `tokens.css`.
-
-The intent layer has none of that. The skill calls a per-project screen table a
-"required artifact" and locates it in "the project design-system skill or
-CLAUDE.md"; it requires a new UI concept to be "declared in its registry or
-glossary in the same PR as its first use" without that registry existing. So
-`audit-breakpoints` fails a build over a stray `768px`, while a screen can ship
-with no recorded purpose at all.
-
-This file is that registry. Where `CONTEXT.md` fixes the language of the domain,
-`docs/ux.md` fixes the language of the interface.
+`design-system` guards CSS mechanically (twelve audits, a token contract, numeric ratchets): no feature adds a colour or spacing rhythm without touching `tokens.css`. The intent layer has no guard: that skill wants a per-project screen table ("required artifact", in "the project design-system skill or CLAUDE.md") and new UI concepts "declared in its registry or glossary in the same PR as its first use", yet no registry exists. So `audit-breakpoints` fails a build over a stray `768px` while a screen ships with no recorded purpose. This file is that registry: `CONTEXT.md` fixes domain language, `docs/ux.md` interface language.
 
 ## Location and tracking
 
-`docs/ux.md`, beside `docs/adr/`. **Tracked**, unlike the plan and the PRD.
+`docs/ux.md`, beside `docs/adr/`. **Tracked**, unlike the plan and PRD: slow UI drift shows only in a diff ("does this PR add a component outside the registry" is a PR question); a contract nobody else can read is none; and CI sees no other steering document, `.claude/` being private.
 
-UI drift is slow drift, and only a diff makes it visible: the question "does
-this PR add a component outside the registry" is asked in the PR. A contract
-nobody else can read is not a contract. It is also the only part of the steering
-documentation a CI job can see, since everything under `.claude/` is private.
-
-Created lazily: a repo that serves no interface has no `docs/ux.md`, and
-`verify-ux.sh` exits 0 in silence when the file is absent.
+Created lazily: a repo serving no interface has no `docs/ux.md`.
 
 ## Shape
 
@@ -97,103 +77,57 @@ Colours, spacing, radii, fonts, durations and z-indices are declared in
 
 ## Frontmatter
 
-`ui_paths` makes the loop's gate mechanically conditional: without it, no script
-can decide whether a phase touches the interface. Comma-separated globs.
+`ui_paths` (comma-separated globs) lets a script decide whether a phase touches the interface, making the loop's gate mechanically conditional.
 
-`fragments` lists the templates that are **not** screens: partials, and HTMX
-fragments rendered on their own without the layout. Comma-separated basenames,
-optional. It has to be declared because no heuristic recovers it. Filename
-conventions catch only the obvious cases, and file content is not a signal at
-all: in a Go/HTMX codebase every template can open with `{{define}}`, pages
-included, so keying on that excludes everything and silently disables the check,
-which is worse than the noise it removes. What separates a page from a fragment
-is whether the handler composes it with the layout, and only the project knows.
+`fragments` (optional comma-separated basenames) lists templates that are **not** screens: partials, and HTMX fragments rendered without the layout. Only the project knows which (does the handler compose it with the layout?), so it must be declared: filenames catch obvious cases only, and content is no signal, since in Go/HTMX every template, pages included, can open with `{{define}}`; keying on that excludes everything and silently disables the check, worse than the noise removed.
 
-It is also the answer to "does this repo serve an interface": the question is
-settled once, at `init`, and written down, so it is never guessed again.
+It also records at `init` whether the repo serves an interface, so it is never guessed.
 
 ## Sections
 
 | Section | Holds | Verified |
 |---|---|---|
 | `Direction` | One or two sentences of intent | no, prose |
-| `Screens` | id, template, dominant action, tension relieved | yes, against the templates on disk |
+| `Screens` | id, template, dominant action, tension relieved | yes, against templates on disk |
 | `Components` | block, file, used by, states covered | yes, against `blocks/NNN-*.css` |
-| `Invariants` | one rule per line, dated: what keeps features consistent | conflicts detected by judgment |
-| `State rules` | one rule per line, dated | conflicts detected by judgment |
-| `Interaction patterns` | one rule per line, dated | conflicts detected by judgment |
+| `Invariants`, `State rules`, `Interaction patterns` | one rule per line, dated (Invariants: what keeps features consistent) | conflicts detected by judgment |
 | `Token families` | a pointer to `tokens.css`, no values | yes, no literal may appear |
 
-**"Dominant action" and "tension relieved" are the two columns that carry the
-design intent.** If you cannot fill both, the screen is not designed yet, only
-built. That rule comes from `design-system` and is the reason the table
-exists at all.
+**"Dominant action" and "tension relieved" carry the design intent**: a screen missing either is built, not designed. This `design-system` rule is why the table exists.
 
 ## Rules
 
-**No literal values, anywhere in the file.** No colour, no `px`, no `rem`.
-`tokens.css` is the source of truth for values; this file points at it. Without
-this rule the contract becomes a stale copy of the stylesheet within six months,
-and a stale contract is worse than none. Mechanised by grep.
+**No literal values anywhere in the file** (no colour, `px`, `rem`): `tokens.css` owns values, this file points at it. Otherwise the contract becomes a stale stylesheet copy within six months, worse than none. Mechanised by grep.
 
-**One rule per line, short, dated.** The `<!-- since YYYY-MM-DD -->` marker is
-what makes the conformance debt computable: it separates "this screen breaks the
-rule" from "this screen predates the rule". Without it the warning fires on
-everything forever and stops being read.
+**One rule per line, short, dated.** The `<!-- since YYYY-MM-DD -->` marker separates "breaks the rule" from "predates the rule", making conformance debt computable; without it the warning fires on everything forever and stops being read.
 
-**No quality score is persisted.** An earlier version of this contract kept the
-Readability/Action/Relief grid per screen. It does not survive contact: a script
-can only check that a score is *filled*, never that it is *right*, so the gate
-is satisfied by a constant, and a constant is what ends up written. Worse, it
-forces an edit to the contract on every typo fix in a template, until someone
-disables the check. The grid stays where it belongs, in `design-system`,
-applied by a person looking at the screen.
+**No quality score is persisted.** An earlier version kept a per-screen Readability/Action/Relief grid: a script can check a score is *filled*, never *right*, so a constant passed the gate and got written, and every template typo fix forced a contract edit until the check was disabled. The grid stays in `design-system`, applied by a person looking at the screen.
 
 ## What `verify-ux.sh` checks
 
-Exit 1 on violation, exit 0 in silence when `docs/ux.md` is absent. Modelled on
-`verify-adr.sh`.
+Modelled on `verify-adr.sh`: exit 1 on violation, 0 silently when `docs/ux.md` is absent.
 
-1. **Every rendered template has a row in `## Screens`, and conversely.** Pure filesystem: template filenames compared to table rows. Deliberately *not* "every served route", which would need a per-framework route parser, produce false positives on dynamic routes, and end up bypassed.
-2. **Every `blocks/NNN-*.css` has a row in `## Components`, and conversely.** Bidirectional: catches the component quietly added inside a phase.
+1. **Every rendered template has a row in `## Screens`, and conversely.** Pure filesystem: template filenames vs table rows. Deliberately *not* "every served route": that needs a per-framework route parser, false-positives on dynamic routes, and ends up bypassed.
+2. **Every `blocks/NNN-*.css` has a row in `## Components`, and conversely.** Catches a component quietly added in a phase.
 3. **No literal value in the file.**
-4. **Every declared `ui_path` exists on disk.** A stale path silently disables the gate, which is worse than no gate at all.
+4. **Every declared `ui_path` exists on disk.** A stale path silently disables the gate, worse than no gate.
 
 ## Evolution
 
-Three regimes, which are not handled the same way.
+Three regimes, handled differently.
 
-**Mechanical, by the loop, per phase.** A phase that adds a screen adds a row; a
-phase that creates a CSS block adds a row. It follows from the diff, and
-`verify-ux.sh` makes it mandatory by blocking. Note that a phase which only
-*modifies* an existing template writes nothing: only creations and deletions
-touch the inventory, which keeps small fixes from turning into contract edits.
+**Mechanical, by the loop, per phase.** A phase creating a screen or CSS block adds a row, per the diff; `verify-ux.sh` blocks otherwise. Only *modifying* a template writes nothing: only creations and deletions touch the inventory, so small fixes never become contract edits.
 
-**By decision, outside any phase.** A cross-cutting rule ("every data list
-exposes a sort on name") applies to everything that follows and may invalidate
-what precedes. That is `/10x:plan rule`.
+**By decision, outside any phase.** `/10x:plan rule`: a cross-cutting rule ("every data list exposes a sort on name") applies to everything after and may invalidate what precedes.
 
-**By correction.** An existing rule turns out wrong or too rigid. Same verb: the
-session detects the conflict with what is written and proposes the replacement.
+**By correction.** Same verb when an existing rule proves wrong or too rigid: the session detects the conflict with the written rule and proposes a replacement.
 
-**In bulk, from a source.** Two moments defeat the one-rule-at-a-time form: the
-first fill on a repo that already has screens (`rule --from-code`, which reads
-the code as the authority and mostly discovers), and a design handoff arriving
-mid-project (`rule --from <source>`, where the code is *not* the authority and
-the output is mostly conflict). A handoff contradicts the contract on purpose,
-so every conflict is arbitrated before anything is written; screens predating a
-replaced rule become `backlog` phases. Token values never enter this file: they
-belong to `tokens.css`, and `verify-ux.sh` enforces it.
+**In bulk, from a source.** Two moments defeat one-rule-at-a-time: first fill on a repo with screens (`rule --from-code`: code is the authority, mostly discovery) and a mid-project design handoff (`rule --from <source>`: code is *not* the authority, mostly conflict). A handoff contradicts the contract on purpose, so every conflict is arbitrated before writing; screens predating a replaced rule become debt (below).
 
 ### Conformance debt
 
-When a rule lands, already-shipped screens do not satisfy it. Three possible
-behaviours, and the choice decides whether the file stays alive:
+Shipped screens do not satisfy a new rule. Three behaviours; the choice decides if the file stays alive:
 
-- **Block until everything conforms**: guarantees consistency, and guarantees nobody ever adds a rule again.
-- **Ignore the past**: the file stays alive, but screens of different generations accumulate, which is the very drift the contract exists to prevent.
-- **Record the debt**: the rule applies immediately to new work, non-conforming past becomes `backlog` phases.
-
-The third, which reuses two things that already exist: the `backlog` status, and
-the ratchet doctrine of `design-system` (a baseline that only improves,
-never lowered to green a build).
+- **Block until everything conforms**: guarantees consistency, and that nobody ever adds a rule again.
+- **Ignore the past**: the file stays alive, but mixed-generation screens accumulate: the drift the contract exists to prevent.
+- **Record the debt** (chosen): the rule applies immediately to new work; non-conforming past becomes `backlog` phases (existing status), per the `design-system` ratchet doctrine: a baseline that only improves, never lowered to green a build.

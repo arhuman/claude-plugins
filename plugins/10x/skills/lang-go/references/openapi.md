@@ -1,7 +1,7 @@
 # OpenAPI with swaggo (Go)
 
-Go projects use [swaggo/swag](https://github.com/swaggo/swag) to generate OpenAPI 2.0 (Swagger) specs from
-docstring annotations. The spec is served live via `gin-swagger`.
+Go projects generate OpenAPI 2.0 (Swagger) specs from docstring annotations with
+[swaggo/swag](https://github.com/swaggo/swag), served live via `gin-swagger`.
 
 ## Contents
 
@@ -37,8 +37,8 @@ go get github.com/swaggo/files
 swag init -g cmd/api/main.go --parseDependency --parseInternal
 ```
 
-This writes `docs/docs.go`, `docs/swagger.json`, and `docs/swagger.yaml`. Commit these files or
-regenerate in CI. Add a Makefile target:
+Writes `docs/docs.go`, `docs/swagger.json`, `docs/swagger.yaml`; commit them or regenerate in CI.
+Makefile target:
 
 ```makefile
 .PHONY: swagger
@@ -48,8 +48,7 @@ swagger: tools
 
 ## main.go: Global Annotations
 
-Place global annotations in the `main` function comment block and import the generated `docs` package
-so `swag` finds it:
+Put global annotations in the `main` comment block; import the generated `docs` package so `swag` finds it:
 
 ```go
 // Package main is the entry point for the API server.
@@ -92,8 +91,8 @@ router.GET("/v1/docs/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
 
 ## Handler Annotations
 
-Every exported handler that should appear in the spec needs a `godoc` comment block immediately above
-the function signature. All annotation lines start with `//` and use `@` tags.
+Every exported handler in the spec needs a `godoc` comment block (`//` lines with `@` tags) directly
+above its signature.
 
 ### Complete Example
 
@@ -121,39 +120,31 @@ func (s *Server) CreateUser(c *gin.Context) { /* ... */ }
 | `@Summary` | Short title (< 120 chars) | `@Summary List users` |
 | `@Description` | Longer explanation (markdown OK) | `@Description Returns paginated list.` |
 | `@Tags` | Comma-free group name (one per line) | `@Tags Users` |
-| `@Accept` | MIME type | `@Accept json` |
-| `@Produce` | MIME type | `@Produce json` |
+| `@Accept`, `@Produce` | MIME type | `@Accept json` |
 | `@Param` | `name location type required "desc"` | see below |
-| `@Success` | `code {kind} Type "desc"` | `@Success 200 {object} User` |
-| `@Failure` | `code {kind} Type "desc"` | `@Failure 404 {object} ErrorResponse "not found"` |
+| `@Success`, `@Failure` | `code {kind} Type "desc"` | `@Success 200 {object} User`, `@Failure 404 {object} ErrorResponse "not found"` |
 | `@Security` | scheme name defined globally | `@Security BearerAuth` |
 | `@Router` | `path [method]` | `@Router /users/{id} [get]` |
 | `@Deprecated` | (no value) | `@Deprecated` |
 
 ### @Param Locations
 
-| Location | Keyword | Example |
-|---|---|---|
-| JSON body | `body` | `@Param body body CreateUserRequest true "payload"` |
-| Path segment | `path` | `@Param id path string true "User ID"` |
-| Query string | `query` | `@Param limit query int false "Page size"` |
-| Header | `header` | `@Param X-Request-ID header string false "Trace ID"` |
-| Form field | `formData` | `@Param file formData file true "Upload"` |
+| Location (keyword) | Example |
+|---|---|
+| JSON body (`body`) | `@Param body body CreateUserRequest true "payload"` |
+| Path segment (`path`) | `@Param id path string true "User ID"` |
+| Query string (`query`) | `@Param limit query int false "Page size"` |
+| Header (`header`) | `@Param X-Request-ID header string false "Trace ID"` |
+| Form field (`formData`) | `@Param file formData file true "Upload"` |
 
 ### Response Kinds
 
-| Kind | Use for |
-|---|---|
-| `{object}` | Single struct |
-| `{array}` | Slice of structs |
-| `{string}` | Plain string |
-| `{integer}` | Integer |
-
-Use a package-qualified type when the struct lives in another package: `{object} models.User`.
+`{object}` single struct, `{array}` slice of structs, `{string}` plain string, `{integer}` integer.
+Qualify a type from another package: `{object} models.User`.
 
 ## Reusable Response Structs
 
-Define shared response wrappers once and reference them across handlers:
+Define shared wrappers once, reuse them across handlers; `example` tags populate spec sample values:
 
 ```go
 // Response is the standard envelope for API responses.
@@ -171,11 +162,9 @@ type ErrorResponse struct {
 }
 ```
 
-Use `example` struct tags to populate sample values in the generated spec.
-
 ## Struct Tags for Schema Generation
 
-swag reads Go struct fields to build schema definitions. Useful tags:
+swag builds schema definitions from struct fields:
 
 ```go
 type CreateUserRequest struct {
@@ -187,22 +176,15 @@ type CreateUserRequest struct {
 }
 ```
 
-Supported extra tags: `example`, `enums`, `default`, `minimum`, `maximum`, `minLength`,
+Extra tags: `example`, `enums`, `default`, `minimum`, `maximum`, `minLength`,
 `maxLength`, `format`, `readOnly`.
 
 ## Security Schemes
 
 ### Bearer JWT (most common)
 
-```go
-// In main.go comment:
-// @securityDefinitions.apikey BearerAuth
-// @in header
-// @name Authorization
-
-// Per-handler:
-// @Security BearerAuth
-```
+Global definition: the `@securityDefinitions.apikey BearerAuth` block in main.go above. Per handler:
+`// @Security BearerAuth`.
 
 ### Basic Auth
 
@@ -225,7 +207,7 @@ Supported extra tags: `example`, `enums`, `default`, `minimum`, `maximum`, `minL
 
 ## Multiple Tags per Handler
 
-Use one `@Tags` line per tag (do not comma-separate):
+One `@Tags` line per tag, never comma-separated:
 
 ```go
 // @Tags entra
@@ -234,7 +216,7 @@ Use one `@Tags` line per tag (do not comma-separate):
 
 ## Path Parameters with Gin
 
-Use `:param` in the Gin route but `{param}` in `@Router`:
+`:param` in the Gin route, `{param}` in `@Router`:
 
 ```go
 // @Router /users/{id} [get]
@@ -245,15 +227,15 @@ func (s *Server) GetUser(c *gin.Context) {
 
 ## Healthcheck (No Spec Entry Needed)
 
-Unauthenticated utility routes (healthcheck, metrics, pprof) typically should NOT be annotated: 
-they clutter the spec. Register them outside the versioned group and omit annotations.
+Typically leave unauthenticated utility routes (healthcheck, metrics, pprof) unannotated: they clutter
+the spec. Register them outside the versioned group.
 
 ## Best Practices
 
-1. **godoc first**: the comment above the handler must start with `FuncName godoc` or swag may skip it.
-2. **Always add `@Failure`**: document 400, 401, 403, 404, 500 for every protected endpoint.
-3. **Always add `@Security`**: any route behind JWT middleware must declare its scheme.
-4. **Use concrete types, not `interface{}`**: `{object} MyResponse` gives a useful schema; `{object} interface{}` does not.
-5. **Re-generate after every handler change**: treat `docs/` as generated output; add `make swagger` to CI.
-6. **Validate**: run `swagger-cli validate docs/swagger.json` or `spectral lint docs/swagger.yaml` in CI.
-7. **Group logically**: consistent `@Tags` values produce a clean, navigable Swagger UI.
+1. **godoc first**: the handler comment must start with `FuncName godoc` or swag may skip it.
+2. **`@Failure`**: document 400, 401, 403, 404, 500 on every protected endpoint.
+3. **`@Security`**: required on any route behind JWT middleware.
+4. **Concrete types**: `{object} MyResponse` gives a useful schema; `{object} interface{}` does not.
+5. **Regenerate after every handler change**: `docs/` is generated output; run `make swagger` in CI.
+6. **Validate in CI**: `swagger-cli validate docs/swagger.json` or `spectral lint docs/swagger.yaml`.
+7. **Consistent `@Tags`** give a clean, navigable Swagger UI.

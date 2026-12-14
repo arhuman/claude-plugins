@@ -1,7 +1,7 @@
 # Go version package
 
-The other half of the ldflags contract in `makefile-go.md`. A binary has three
-build paths and only two of them apply `-ldflags`:
+Other half of the ldflags contract in `makefile-go.md`. Of three build paths,
+only two apply `-ldflags`:
 
 | Path | Stamps ldflags | Version source |
 | ---- | -------------- | -------------- |
@@ -9,10 +9,9 @@ build paths and only two of them apply `-ldflags`:
 | goreleaser (tag) | yes | `v{{ .Version }}` |
 | `go install <module>/cmd/<tool>@latest` | **no** | `debug.ReadBuildInfo()` only |
 
-A package that reads the linker alone therefore reports `dev (unknown, unknown)`
-for a tagged release installed the way most users install it, and the Makefile
-probe still passes because the Makefile does stamp. The fallback below is what
-closes that path.
+A linker-only package reports `dev (unknown, unknown)` for a tagged release
+installed the usual way, while the Makefile probe passes (the Makefile stamps).
+The fallback below closes that path.
 
 ## Contents
 
@@ -22,22 +21,21 @@ closes that path.
 
 ## Rules
 
-- Name the three variables exactly as the Makefile's `VERSION_PKG` expects
-  (`Version`, `GitCommit`, `BuildDate`); the linker sets a package-level variable
-  by qualified name, and only one initialised to a constant string.
-- Fall back to `debug.ReadBuildInfo()` when a value is still the placeholder:
-  `info.Main.Version` for a module install, `vcs.revision` and `vcs.time` for a
-  working-tree build. `"(devel)"` says no more than `dev` does, so treat it as
-  absent.
-- Never print a placeholder. Drop the parenthetical instead: `mytool v1.4.0`
-  beats `mytool v1.4.0 (unknown, unknown)`, which reads like a broken build.
-- Invent nothing. VCS settings exist only for a working-tree build; a module
-  install has no commit and no date, and the honest output omits them.
-- Keep one resolved value behind `--version`, the SARIF/JSON tool version, the
-  user agent, and anything else that reports a version, so they cannot drift.
-- Keep the `v` prefix identical across the three paths. goreleaser's `.Version`
-  strips it, so the config must put it back (`v{{ .Version }}`); `git describe`
-  and the module version both keep it.
+- Name the variables exactly as the Makefile's `VERSION_PKG` expects (`Version`,
+  `GitCommit`, `BuildDate`): the linker sets, by qualified name, only a
+  package-level variable initialised to a constant string.
+- When a value is still the placeholder, fall back to `debug.ReadBuildInfo()`:
+  `info.Main.Version` (module install), `vcs.revision`/`vcs.time` (working-tree
+  build). Treat `"(devel)"` as absent, like `dev`.
+- Never print a placeholder; drop the parenthetical: `mytool v1.4.0`, not
+  `mytool v1.4.0 (unknown, unknown)` (reads like a broken build).
+- Invent nothing: only a working-tree build has VCS settings; a module install
+  has no commit or date, so omit them.
+- One resolved value backs `--version`, the SARIF/JSON tool version, the user
+  agent and every other version report, so they cannot drift.
+- Same `v` prefix on all three paths: goreleaser's `.Version` strips it, so the
+  config restores it (`v{{ .Version }}`); `git describe` and the module version
+  keep it.
 
 ## Template
 
@@ -155,7 +153,7 @@ func (m Metadata) String() string {
 }
 ```
 
-The CLI then prints one line and exits, with no other version literal anywhere:
+The CLI prints one line and exits; no other version literal exists:
 
 ```go
 if *showVersion {
@@ -166,8 +164,8 @@ if *showVersion {
 
 ## Verifying it
 
-Unit-testing `resolve` covers the branches, but not that the module path really
-carries a version. Prove that end to end once, with a local file proxy:
+Unit tests of `resolve` cover the branches, not that the module path carries a
+version. Prove that once end to end with a local file proxy:
 
 ```sh
 MOD=github.com/USER/PROJECT; V=v0.9.9
@@ -180,6 +178,6 @@ GOSUMDB=off GOPROXY=file:///tmp/proxy GOBIN=/tmp/gobin go install $MOD/cmd/PROJE
 /tmp/gobin/PROJECT --version   # want: PROJECT v0.9.9
 ```
 
-The zip's single top-level directory must be `<module>@<version>`, and the major
-version has to match the module path (`v0`/`v1` without a `/vN` suffix). Delete
-the fake version from `$GOPATH/pkg/mod/cache/download` afterwards.
+The zip's single top-level directory must be `<module>@<version>`; the major
+version must match the module path (`v0`/`v1`: no `/vN` suffix). Afterwards
+delete the fake version from `$GOPATH/pkg/mod/cache/download`.

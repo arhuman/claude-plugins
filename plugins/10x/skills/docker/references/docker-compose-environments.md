@@ -1,9 +1,6 @@
 # Docker Compose: per-environment files
 
-Split environments by **file**, not by `profiles`. A neutral base plus thin
-overlays merged with `-f` keeps each environment's differences small and
-explicit. The `makefile` skill's `makefile-compose.md` provides the targets
-that drive these files.
+Split environments by **file**, not by `profiles`: a neutral base plus thin overlays merged with `-f` keeps each environment's differences small and explicit. The `makefile` skill's `makefile-compose.md` provides the targets that drive these files.
 
 ## Contents
 
@@ -13,15 +10,7 @@ that drive these files.
 
 ## Base: `docker-compose.yml` (neutral)
 
-The base defines services, images, healthchecks, `depends_on`, and named volumes
-: but **no host ports, no `container_name`, and no environment-specific
-routing**. Those belong to overlays, so the base can be composed into any
-environment without editing.
-
-Config comes from a single auto-loaded `.env`, surfaced to containers through an
-explicit `environment:` map and never an `env_file:` directive. The full rule,
-including per-environment handling and the Makefile consequence, is in *Rules*
-below; the base file below shows the shape.
+The base defines services, images, healthchecks, `depends_on`, and named volumes, but **no host ports, no `container_name`, and no environment-specific routing**: overlays own those, so the base composes into any environment unedited. Config follows the `.env` rule in *Rules*.
 
 ```yaml
 services:
@@ -66,8 +55,7 @@ volumes:
 
 ## Overlays
 
-Merge with `docker compose -f docker-compose.yml -f docker-compose.<env>.yml ...`
-(put the invocation in a header comment of each overlay).
+Merge with `docker compose -f docker-compose.yml -f docker-compose.<env>.yml ...`; put the invocation in a header comment of each overlay.
 
 **`docker-compose.local.yml`**: publish ports (configurable, default sane), dev env:
 ```yaml
@@ -86,13 +74,7 @@ services:
     ports: ["127.0.0.1:${DB_PORT:-25432}:5432"]
 ```
 
-**`docker-compose.prod.yml`**: front with the host's **preconfigured** reverse proxy, not a
-bundled one. On a VPS that already runs a shared Traefik watching an external
-`proxy` network, the app **joins that network and declares routing via labels**
-instead of shipping its own Traefik and binding 80/443. This avoids a
-per-app proxy, port collisions, and duplicated TLS config. Secrets come from
-`.env` beside the compose files; the image is built locally from the Dockerfile
-(no registry in the deploy path unless you want one).
+**`docker-compose.prod.yml`**: route through the host's **preconfigured** reverse proxy (see *Rules*). The image is built locally from the Dockerfile (no registry in the deploy path unless you want one).
 
 ```yaml
 services:
@@ -139,9 +121,7 @@ networks:
     external: true            # created and watched by the host Traefik, not this stack
 ```
 
-**`docker-compose.test.yml`**: isolated, disposable, namespaced with `-p`.
-Run it with `--env-file .env.test` (see `makefile-compose.md`) so the same
-`environment:` interpolation resolves from the test env instead of `.env`:
+**`docker-compose.test.yml`**: isolated, disposable, namespaced with `-p`. Run it with `--env-file .env.test` (see `makefile-compose.md` and the `.env` rule):
 ```yaml
 services:
   api:
@@ -154,69 +134,23 @@ services:
       # Seeded fixtures instead of the local init scripts.
       - ./config/docker/initdb-test:/docker-entrypoint-initdb.d:ro
 ```
-Run the test stack under its own project name so its network and volumes are
-namespaced and can run alongside local: `docker compose -p app-test -f
-docker-compose.yml -f docker-compose.test.yml up -d`.
+Its own project name namespaces its network and volumes so it runs alongside local: `docker compose -p app-test -f docker-compose.yml -f docker-compose.test.yml up -d`.
 
-The literal ports above are the one deliberate exception to the
-`${VAR:-default}` rule: the test stack is disposable and must not collide with
-the local one, so its ports are fixed rather than overridable. The skill's
-"every published port is a `${VAR:-default}`" check therefore excludes
-`docker-compose.test.yml`.
+Its literal ports are the one deliberate exception to `${VAR:-default}`: the disposable test stack must not collide with local, so `compose.ports_configurable` excludes `docker-compose.test.yml`.
 
 ## Rules
 
-- **Healthcheck on every service.** App: HTTP spider, `interval 30s`. Datastores:
-  native probe (`pg_isready`, `wget /ping`), tight `interval 5s`, `retries 5-10`.
-- **`depends_on: { <svc>: { condition: service_healthy } }`**: never a bare
-  `depends_on`, which only waits for container start, not readiness.
-- **Address services by compose service name** (`db:5432`), not host ports.
-  Host ports are for the human on the outside; containers talk over the network.
-- **Named volumes** for data; **read-only** bind mount for init scripts (`:ro`),
-  which run once in filename order on an empty data dir.
+- **Healthcheck on every service.** App: HTTP spider, `interval 30s`. Datastores: native probe (`pg_isready`, `wget /ping`), tight `interval 5s`, `retries 5-10`.
+- **`depends_on: { <svc>: { condition: service_healthy } }`**: never a bare `depends_on`, which only waits for container start, not readiness.
+- **Address services by compose service name** (`db:5432`), not host ports: those are for humans outside; containers talk over the network.
+- **Named volumes** for data; **read-only** bind mount for init scripts (`:ro`), which run once in filename order on an empty data dir.
 - **Restart policy per env**: base `unless-stopped`, prod `always`, test `"no"`.
-- **`${VAR:-default}`** fallbacks on interpolated vars so a missing value fails
-  loudly or defaults sanely rather than silently emptying a connection string.
-- **Configurable host ports, never hardcoded.** Every published port is
-  `${SOME_PORT:-<default>}` (`${API_PORT:-8080}`, `${DB_PORT:-25432}`) so a second
-  stack, a host process, or a teammate's machine can override without editing the
-  file. Bind local datastore ports to `127.0.0.1` so they are not exposed on the
-  LAN. Conformance check `compose.ports_configurable` fails a bare `host:container`
-  literal. The datastore port is the one that bites: when it is hardcoded and a
-  host-run tool (a migration, an `admin create`) reads its DSN from `.env`, that
-  DSN silently points at the container-internal `5432` and connects to whatever
-  other project already holds host `5432`. Keep the DB host port a single
-  variable, and keep `env.sample`'s host-facing `DATABASE_URL` on that same
-  published `DB_PORT`, not on `5432`.
-- **Prefer the host's preconfigured reverse proxy over a bundled one.** When the
-  target host already runs a shared Traefik (or nginx-proxy) on an external
-  `proxy` network, the prod overlay joins that network and routes via labels.
-  Do **not** ship a per-app Traefik that binds 80/443: it collides with the host
-  proxy and duplicates TLS. When the service is on more than one network, set
-  `traefik.docker.network=<proxy-net>` or routing is non-deterministic.
-- **Route the apex and www hostnames as two routers to one service**, not a
-  single `Host(`a`) || Host(`www.a`)` rule: a canonical www router at
-  `priority=1` plus a `-bare` apex router (see the prod block above). Both target
-  the same service; splitting them keeps per-host middleware (an apex->www
-  redirect, a per-host rate limit) attachable to one hostname later without
-  re-splitting the rule. The apex host is a single `.env` variable, canonically
-  **`APEX_DOMAIN`**, documented in `env.sample` and consumed by the `Host()`
-  rules. `make up` should refuse to boot prod when it is empty or still the
-  template default: see the `preflight` gate in the `makefile` skill's
-  `makefile-compose.md`.
-- **`.env` is the single config source, auto-loaded, no `env_file:` directive.**
-  Compose reads `./.env` (derived by the user from a committed `env.sample`)
-  automatically for `${VAR}` interpolation. Deliver config to containers through
-  an explicit `environment:` map that interpolates from it, so each container
-  gets only what it reads; do not add `env_file:` (it dumps the whole file into
-  the container and duplicates the mechanism). Prod keeps `.env` beside the
-  compose files at mode 0600; the test overlay swaps it via `--env-file .env.test`.
-  Because `docker compose` reads `.env` but `make` does not, a Makefile that
-  guards on those vars (e.g. `test -n "$$APEX_DOMAIN"`) must `-include .env` and
-  `export` them, or the guard sees an empty value while compose sees the real
-  one. See the `makefile` skill's `makefile-compose.md`.
-- **Resource controls where a service can run away** (a gap most compose files
-  miss). Cap file descriptors and, in prod, memory/CPU:
+- **`${VAR:-default}`** fallbacks on interpolated vars so a missing value fails loudly or defaults sanely rather than silently emptying a connection string.
+- **Configurable host ports, never hardcoded** (see the local block). Every published port is `${SOME_PORT:-<default>}` so a second stack, a host process, or a teammate's machine can override without editing the file; local datastore ports bind to `127.0.0.1`, off the LAN. `compose.ports_configurable` fails a bare `host:container` literal. The DB port bites hardest: hardcoded, a host-run tool (a migration, an `admin create`) reading its DSN from `.env` silently targets the container-internal `5432` and connects to whatever other project holds host `5432`. Keep it one variable, with `env.sample`'s host-facing `DATABASE_URL` on that published `DB_PORT`, not `5432`.
+- **Prefer the host's preconfigured reverse proxy over a bundled one.** When the target host runs a shared Traefik (or nginx-proxy) on an external `proxy` network, the prod overlay joins it and routes via labels. Do **not** ship a per-app Traefik binding 80/443: it collides with the host proxy and duplicates TLS. On more than one network, pin `traefik.docker.network=<proxy-net>` (see the prod block).
+- **Route apex and www as two routers to one service**, not one combined `Host()` rule: the prod block shows the pattern and why. The apex host is one `.env` variable, canonically **`APEX_DOMAIN`**, consumed by the `Host()` rules. `make up` should refuse to boot prod when it is empty or still the template default: see the `preflight` gate in `makefile-compose.md`.
+- **`.env` is the single config source, auto-loaded, no `env_file:` directive.** Compose reads `./.env` (derived by the user from a committed `env.sample`) for `${VAR}` interpolation. Deliver config through an explicit `environment:` map interpolating from it, so each container gets only what it reads; no `env_file:` (it dumps the whole file into the container and duplicates the mechanism). Prod keeps `.env` beside the compose files at mode 0600; the test overlay swaps it via `--env-file .env.test`. `docker compose` reads `.env` but `make` does not: a Makefile guarding on those vars (e.g. `test -n "$$APEX_DOMAIN"`) must `-include .env` and `export` them, or the guard sees an empty value while compose sees the real one. See `makefile-compose.md`.
+- **Resource controls where a service can run away** (a gap most compose files miss). Cap file descriptors and, in prod, memory/CPU:
   ```yaml
   services:
     db:
@@ -227,4 +161,3 @@ the local one, so its ports are fixed rather than overridable. The skill's
           limits: { memory: 1g, cpus: "1.0" }
   ```
 - **Omit the obsolete top-level `version:` field** (Compose v2 warns on it).
-- Never set host ports or `container_name` in the base file: overlays own those.

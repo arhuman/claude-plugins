@@ -142,9 +142,9 @@ agent declares; OpenCode leaves them to be read on demand:
 | `coder-agent` | 3,448 | 731 | thinking, lang-go, lang-typescript, makefile |
 | `conform-agent` | 5,577 | 501 | conform, thinking, lang-go |
 | `docker-agent` | 1,225 | 101 | docker |
-| `documentation-agent` | 2,164 | 560 | documentation-rules |
+| `documentation-agent` | 2,047 | 560 | documentation-rules |
 | `fixer-agent` | 515 | 515 | none |
-| `simplify-agent` | 4,608 | 1,085 | thinking, documentation-rules, senior-voice |
+| `simplify-agent` | 4,491 | 1,085 | thinking, documentation-rules, senior-voice |
 | `tester-agent` | 1,396 | 272 | thinking, testing |
 
 A skill invoked on demand costs its `SKILL.md` body, from 320 tokens
