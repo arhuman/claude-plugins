@@ -47,7 +47,7 @@ Never narrate steps, repeat names, or announce additions. One line, at most two,
 
 ### Doc comments (exported symbols)
 
-Document the applicable contract slots, then stop; no length cap:
+Document the applicable contract slots, one line each, two at most, then stop. A doc comment longer than six lines means the design or an ADR should carry the rest:
 - Nominal observable behavior.
 - Deliberate non-behavior and the component responsible instead.
 - Errors: not-mine versus fatal, and resulting state.
