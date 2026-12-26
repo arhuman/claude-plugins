@@ -1,10 +1,10 @@
 # Frontend Dockerfile
 
-Image tags verified 2026-07.
+Image tags verified 2026-12.
 
 ```dockerfile
 # STAGE 1: Build
-FROM node:22-alpine AS build
+FROM node:24-alpine AS build
 WORKDIR /usr/src/app
 COPY package.json package-lock.json ./
 RUN npm ci
@@ -13,7 +13,7 @@ COPY src src
 RUN npx ng build --configuration production
 
 # STAGE 2: Run
-FROM nginx:1.27-alpine
+FROM nginx:1.30-alpine
 RUN mkdir -p /usr/share/nginx/html
 # Angular application builder (v17+) outputs to dist/<app-name>/browser
 COPY --from=build /usr/src/app/dist/app-name/browser /usr/share/nginx/html

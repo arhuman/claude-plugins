@@ -1,6 +1,6 @@
 # Dockerfile for Go API
 
-Image tags verified 2026-07. Multi-stage alpine build with BuildKit cache
+Image tags verified 2026-12. Multi-stage alpine build with BuildKit cache
 mounts, a static `-trimpath` binary, a non-root user, a `HEALTHCHECK`, and OCI
 labels.
 
@@ -11,7 +11,7 @@ labels.
 # DOCKER_BUILDKIT=1 (default in modern Docker / `docker buildx`).
 
 # ---- build stage ----
-FROM golang:1.26-alpine AS builder
+FROM golang:1.27-alpine AS builder
 # git for VCS-stamped builds; ca-certificates/tzdata so `go build` and any
 # module fetch over HTTPS work.
 RUN apk add --no-cache git ca-certificates tzdata
@@ -50,7 +50,7 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
       -o /out/server ./cmd/api
 
 # ---- runtime stage ----
-FROM alpine:3.19
+FROM alpine:3.25
 # ca-certificates for outbound TLS, tzdata for time zones, wget for the healthcheck.
 RUN apk add --no-cache ca-certificates tzdata wget
 
@@ -87,6 +87,6 @@ CMD ["./server"]
 ```
 
 Notes:
-- The runtime stage is `alpine:3.19`, not a `golang` image: the static binary needs no toolchain, and alpine keeps `ca-certificates`/`tzdata`/a shell for the healthcheck while staying small.
+- The runtime stage is `alpine:3.25`, not a `golang` image: the static binary needs no toolchain, and alpine keeps `ca-certificates`/`tzdata`/a shell for the healthcheck while staying small.
 - `wget` exists only to serve the healthcheck; drop it (and the `HEALTHCHECK`) if you probe differently, e.g. a `grpc_health_probe` or a built-in `--health` subcommand.
 - Pair with an allowlist `.dockerignore` (`./dockerignore.md`) so the explicit `COPY` list is the *only* thing that enters the build context.
