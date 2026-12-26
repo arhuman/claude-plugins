@@ -58,18 +58,18 @@ run when they differ, so the two cannot drift apart silently.
 |--------|---------|-------|
 | `actions/checkout` | `v7` | `fetch-depth: 0` in release workflows (needs tags/history for changelogs). |
 | `actions/setup-go` | `v7` | Prefer `go-version-file: go.mod`; use `check-latest: true` with a matrix. Handles module + build caching. v7.0.0 is an ESM/dependency migration: no input or behavior change from v6. |
-| `golangci/golangci-lint-action` | `v8` | Set `version: v2.16.0` to match the pin above. |
+| `golangci/golangci-lint-action` | `v10` | Set `version: v2.16.0` to match the pin above. |
 | `goreleaser/goreleaser-action` | `v7` | `version: "~> v2"`, `args: release --clean`. Release workflow only. |
 | `sigstore/cosign-installer` | `v4` | Release workflow only; needed when `goreleaser.yaml` has `signs:` (cosign keyless). |
 | `anchore/sbom-action/download-syft` | `v0` | Release workflow only; needed when `goreleaser.yaml` has `sboms:` (syft). Upstream has no major above v0. |
 | `actions/upload-artifact` | `v7` | Coverage/report artifacts; use `if: always()`. |
-| `actions/download-artifact` | `v4` | Pairs with upload-artifact across jobs (e.g. build → publish). Not observed in the resync repos; pinned to the value in `ci/references/release-python.yml`. |
+| `actions/download-artifact` | `v8` | Pairs with upload-artifact across jobs (e.g. build → publish). A digest mismatch fails the job since v8. Not observed in the resync repos; pinned to the value in `ci/references/release-python.yml`. |
 | `docker/setup-buildx-action` | `v3` | Image build jobs only. Pinned to the version in production use; upstream is already on v4. |
 | `docker/build-push-action` | `v6` | Image build jobs only; pair with buildx above. Pinned to the version in production use; upstream is already on v7. |
 | `aquasecurity/trivy-action` | `v0.36.0` | Image scan. The tag IS `v`-prefixed: an unprefixed `0.x.y` fails at "Set up job" with `unable to find version`, before any step runs. |
-| `github/codeql-action/*` | `v3` | SAST. `init` + `autobuild` + `analyze` must all be the same major. Needs `security-events: write`. |
+| `github/codeql-action/*` | `v4` | SAST. `init` + `autobuild` + `analyze` must all be the same major. Needs `security-events: write`. |
 | `actions/setup-python` | `v7` | Only on repos that ship a Python artifact (e.g. a PyPI wheel beside the Go binary). |
-| `pypa/gh-action-pypi-publish` | `v1.14.2` | PyPI/TestPyPI publish only. Trusted publishing; no API token in secrets. |
+| `pypa/gh-action-pypi-publish` | `v1.14.3` | PyPI/TestPyPI publish only. Trusted publishing; no API token in secrets. |
 
 ## How pins move
 
