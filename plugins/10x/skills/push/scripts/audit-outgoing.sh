@@ -5,7 +5,9 @@
 # jj never runs git hooks, so the repo's commit-msg hook is run here, once per
 # outgoing message. Without one, the Conventional Commits header and the
 # 72/100 length fallback apply. Prints the outgoing list (author, date,
-# subject) for the confirmation, then one FAIL line per problem.
+# subject) for the confirmation, then one FAIL line per problem. An author or
+# committer email other than the configured user.email fails; GitHub bots and
+# GitHub's own web committer are exempt.
 # Exit 0 clean, 1 at least one FAIL, 2 usage or repository error.
 set -eu
 
@@ -19,8 +21,11 @@ jj log -r "$bookmark" --no-graph -T '""' >/dev/null 2>&1 \
 if jj log -r "$bookmark@$remote" --no-graph -T '""' >/dev/null 2>&1; then
   outgoing="$bookmark@$remote..$bookmark"
 else
-  outgoing="::$bookmark ~ ::remote_bookmarks(remote=exact:\"$remote\")"
+  outgoing="::$bookmark ~ ::remote_bookmarks(remote=exact:\"$remote\") ~ root()"
 fi
+
+me=$(jj config get user.email 2>/dev/null) || me=""
+[ -n "$me" ] || { echo "audit-outgoing: user.email is not configured" >&2; exit 2; }
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
@@ -45,13 +50,21 @@ oneline() { tr '\n' ' '; }
 
 echo "Outgoing to $remote/$bookmark ($(wc -l <"$tmp/ids" | tr -d ' ') commits):"
 jj log -r "$outgoing" --no-graph \
-  -T 'commit_id.short(12) ++ "  " ++ author.name() ++ "  " ++ author.timestamp().format("%Y-%m-%d") ++ "  " ++ description.first_line() ++ "\n"'
+  -T 'commit_id.short(12) ++ "  " ++ author.name() ++ " <" ++ author.email() ++ ">  " ++ author.timestamp().format("%Y-%m-%d") ++ "  " ++ description.first_line() ++ "\n"'
 
 # Hooks and jj read stdin; the ids come in on fd 3 so neither can swallow them.
 while read -r id <&3; do
   short=$(printf %.12s "$id")
   msg="$tmp/msg"
   jj log -r "$id" --no-graph -T description >"$msg" </dev/null
+
+  for role in author committer; do
+    email=$(jj log -r "$id" --no-graph -T "$role.email()" </dev/null)
+    case "$email" in
+      "$me" | *'[bot]@users.noreply.github.com' | noreply@github.com) ;;
+      *) fail "$short" "$role email is '$email', expected $me" ;;
+    esac
+  done
 
   if [ ! -s "$msg" ]; then fail "$short" "empty description"; continue; fi
   if line=$(grep -inE 'co-authored-by:|generated with|noreply@anthropic\.com' "$msg"); then
