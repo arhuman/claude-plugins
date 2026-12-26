@@ -23,8 +23,8 @@ config identical.
 
 | Field | Value | Rule |
 |-------|-------|------|
-| `go` (go.mod) | project floor, e.g. `1.25.0` | The minimum version a module *consumer* must have. Set to the oldest release you still support; raise deliberately. |
-| `toolchain` (go.mod) | latest patch, e.g. `go1.26.6` | The toolchain used to *build/test*. Track the latest patch for stdlib security fixes. May legitimately be newer than the `go` line. |
+| `go` (go.mod) | project floor, e.g. `1.26.0` | The minimum version a module *consumer* must have. Set to the oldest release you still support; raise deliberately. |
+| `toolchain` (go.mod) | latest patch, e.g. `go1.27.5` | The toolchain used to *build/test*. Track the latest patch for stdlib security fixes. May legitimately be newer than the `go` line. |
 
 The `go` and `toolchain` lines differ on purpose: the first is a compatibility
 floor for people importing your module, the second is the compiler you build
@@ -45,7 +45,7 @@ The golangci-lint version pinned here MUST equal the `version:` field passed to
 
 | Tool | Version | Install |
 |------|---------|---------|
-| semgrep | `1.189.0` | `pip install`; runs the shared pack from `.semgrep/` |
+| semgrep | `1.190.0` | `pip install`; runs the shared pack from `.semgrep/` |
 | zizmor | `1.33.1` | `pip install`; `--offline --min-severity medium` |
 | spproof | `v0.2.0` | `make tools` in this repo: the release's `install.sh` with `VERSION` pinned, checksum-verified |
 
@@ -77,6 +77,7 @@ run when they differ, so the two cannot drift apart silently.
 - golangci-lint floor is v2.14.0: the Go 1.27.2 stdlib ships export data version 5, which v2.13.x (x/tools v0.49.0) rejects at typecheck on every stdlib import.
 - trivy-action is pinned and templated because an unpinned scan job once invented the nonexistent tag `0.28.0`.
 - 2026-12-14: golangci-lint v2.16.0, govulncheck v1.11.0, semgrep 1.189.0, zizmor 1.33.1, rolled out with `make tools-update`.
+- 2026-12-26: semgrep 1.190.0, swag v1.16.6, Go floor 1.26 and toolchain 1.27.5, actions and Docker base images raised in the templates only; no repo moved yet.
 
 ## Pinned action SHAs
 

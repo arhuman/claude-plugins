@@ -33,7 +33,7 @@ LINE_LIMIT ?= 500
 # Pinned tool versions: must match ../../_shared/references/versions.md
 GOLANGCI_VERSION    ?= v2.16.0
 GOVULNCHECK_VERSION ?= v1.11.0
-SEMGREP_VERSION     ?= 1.189.0
+SEMGREP_VERSION     ?= 1.190.0
 ZIZMOR_VERSION      ?= 1.33.1
 
 # VERSION_PKG declares Version/GitCommit/BuildDate (main or internal/version).

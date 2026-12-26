@@ -22,7 +22,7 @@ Go projects generate OpenAPI 2.0 (Swagger) specs from docstring annotations with
 
 ```bash
 # Install swag CLI
-go install github.com/swaggo/swag/cmd/swag@v1.16.4
+go install github.com/swaggo/swag/cmd/swag@v1.16.6
 
 # Add dependencies
 go get github.com/swaggo/swag
